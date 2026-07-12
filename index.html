@@ -1,0 +1,2860 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BITMAZE//256 — il labirinto del tuo indirizzo Bitcoin</title>
+<style>
+  :root{
+    --btc:#f7931a; --cyan:#00e5ff; --magenta:#ff2d95; --bg:#05070d;
+    --panel:rgba(8,14,24,.93); --line:rgba(0,229,255,.22); --txt:#d5ecf5;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
+    font-family:Consolas,'Cascadia Code',Menlo,monospace;color:var(--txt);
+    -webkit-font-smoothing:antialiased}
+  #scene{position:fixed;inset:0}
+  #scene canvas{display:block}
+
+  /* ---------- effetti CRT ---------- */
+  #fx{position:fixed;inset:0;pointer-events:none;z-index:5;
+    background:
+      radial-gradient(ellipse at center, transparent 62%, rgba(0,0,0,.38) 100%);}
+  #fx::after{content:'';position:absolute;inset:0;opacity:.025;
+    background:repeating-linear-gradient(0deg,#fff 0 1px,transparent 1px 3px)}
+
+  /* ---------- HUD ---------- */
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;
+    backdrop-filter:blur(6px);box-shadow:0 0 24px rgba(0,229,255,.07)}
+  #hud{position:fixed;inset:0;z-index:10;pointer-events:none;opacity:0;
+    transition:opacity 1.2s ease}
+  #hud.on{opacity:1}
+  #hud .panel{pointer-events:auto}
+
+  #brand{position:absolute;top:14px;left:16px;padding:10px 16px}
+  #brand h1{font-size:17px;letter-spacing:3px;color:#fff}
+  #brand h1 b{color:var(--btc)}
+  #brand .addr{font-size:11px;color:var(--cyan);margin-top:4px;letter-spacing:1px;
+    max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #brand .typ{font-size:10px;color:#7fa7b8;margin-top:2px;letter-spacing:2px}
+
+  #stats{position:absolute;top:14px;right:16px;padding:12px 16px;min-width:250px}
+  #stats h2, #dna h2{font-size:10px;letter-spacing:3px;color:#6f9fb4;margin-bottom:8px}
+  #stats .row{display:flex;justify-content:space-between;gap:18px;font-size:12px;
+    padding:2.5px 0;border-bottom:1px dashed rgba(0,229,255,.08)}
+  #stats .row:last-child{border-bottom:none}
+  #stats .k{color:#7fa7b8}
+  #stats .v{color:#eaffff;text-align:right}
+  #stats .v.btc{color:var(--btc);font-weight:bold}
+  #stats .v.eur{color:#8affc1}
+
+  #dna{position:absolute;top:230px;right:16px;padding:12px 16px;min-width:250px}
+  #dna .row{display:flex;justify-content:space-between;font-size:11px;padding:2px 0}
+  #dna .k{color:#7fa7b8}.
+  #dnaBar{height:8px;border-radius:4px;overflow:hidden;display:flex;margin:7px 0 4px}
+  #dnaBar .z{background:var(--cyan);height:100%}
+  #dnaBar .o{background:var(--btc);height:100%}
+  #dna .leg{display:flex;justify-content:space-between;font-size:10px;color:#7fa7b8}
+
+  /* ---------- ticker bit ---------- */
+  #tickerWrap{position:absolute;left:50%;transform:translateX(-50%);bottom:14px;
+    width:min(880px,92vw);padding:9px 14px 11px}
+  #byteInfo{font-size:11px;letter-spacing:2px;color:#8fd4e8;margin-bottom:6px;
+    display:flex;justify-content:space-between}
+  #byteInfo b{color:var(--btc)}
+  #ticker{overflow-x:hidden;white-space:nowrap;font-size:14px;letter-spacing:2px;
+    mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
+  #ticker span{opacity:.28;transition:opacity .3s}
+  #ticker span.z{color:var(--cyan)}
+  #ticker span.o{color:var(--btc)}
+  #ticker span.seen{opacity:.85}
+  #ticker span.cur{opacity:1;text-shadow:0 0 8px currentColor;font-weight:bold}
+  #ticker span.hl{opacity:1;background:rgba(255,255,255,.18);border-radius:3px;
+    font-weight:bold}
+  #progress{height:2px;background:rgba(255,255,255,.07);margin-top:8px;border-radius:2px}
+  #progressBar{height:100%;width:0%;border-radius:2px;
+    background:linear-gradient(90deg,var(--btc),var(--cyan));transition:width .2s linear}
+
+  /* ---------- bottoni ---------- */
+  #btns{position:absolute;bottom:14px;left:16px;display:flex;gap:8px;
+    pointer-events:auto} /* l'HUD è pointer-events:none: senza questo i click non arrivano */
+  .btn{padding:9px 14px;font-family:inherit;font-size:11px;letter-spacing:2px;
+    color:var(--txt);background:var(--panel);border:1px solid var(--line);
+    border-radius:8px;cursor:pointer;transition:all .2s}
+  .btn:hover{border-color:var(--cyan);color:#fff;box-shadow:0 0 14px rgba(0,229,255,.25)}
+
+  /* ---------- titolo gigante del cambio di scala ---------- */
+  #stageTitle{position:fixed;top:36%;left:50%;transform:translate(-50%,-50%);
+    font-size:clamp(26px,4.5vw,58px);letter-spacing:14px;color:#fff;z-index:12;
+    pointer-events:none;opacity:0;text-align:center;font-weight:bold;
+    text-shadow:0 0 34px currentColor,0 2px 8px rgba(0,0,0,.8);white-space:nowrap}
+  #stageTitle.show{animation:stagePop 2.3s ease forwards}
+  @keyframes stagePop{
+    0%{opacity:0;transform:translate(-50%,-50%) scale(.85)}
+    15%{opacity:1}
+    70%{opacity:1;transform:translate(-50%,-50%) scale(1.02)}
+    100%{opacity:0;transform:translate(-50%,-50%) scale(1.07)}}
+
+  /* ---------- overlay di decodifica indirizzo → bit ---------- */
+  #decode{position:fixed;inset:0;z-index:28;display:none;align-items:center;
+    justify-content:center;background:rgba(3,5,10,.72);backdrop-filter:blur(5px);
+    transition:opacity .6s ease}
+  #decode.off{opacity:0}
+  #decodeBox{width:min(860px,94vw);padding:22px 26px}
+  #decodeBox h2{font-size:13px;letter-spacing:4px;color:var(--btc);margin-bottom:16px}
+  .drow{display:flex;gap:14px;margin-bottom:14px;opacity:.14;transition:opacity .4s}
+  .drow.on{opacity:1}
+  .dlab{flex:0 0 110px;font-size:10px;letter-spacing:2px;color:#6f9fb4;padding-top:4px}
+  .dval{flex:1;font-size:13px;color:#eaffff;word-break:break-all;line-height:1.7;
+    min-height:22px}
+  #decHash{color:#9feaff}
+  #decBits i{font-style:normal}
+  #decBits i.z{color:var(--cyan)}
+  #decBits i.o{color:var(--btc)}
+  #decSkip{margin-top:6px}
+
+  /* ---------- contatore della discesa dicotomica ---------- */
+  #descCounter{position:absolute;top:14px;left:50%;transform:translateX(-50%);
+    padding:10px 30px;text-align:center;display:none}
+  #dcBig{font-size:36px;color:#fff;letter-spacing:2px;line-height:1.1}
+  #dcBig sup{color:var(--btc);font-size:19px}
+  #dcSub{font-size:11px;color:#8fd4e8;margin-top:3px;letter-spacing:1px}
+  #dcStage{font-size:10px;letter-spacing:3px;color:var(--btc);margin-top:6px}
+  #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;
+    z-index:25;transition:opacity .3s}
+  #flash.on{opacity:.85;transition:opacity .05s}
+
+  /* ---------- toast ---------- */
+  #toast{position:absolute;bottom:96px;left:50%;transform:translateX(-50%) translateY(8px);
+    max-width:min(640px,88vw);padding:10px 18px;font-size:12px;line-height:1.5;
+    text-align:center;color:#bfeaff;opacity:0;transition:all .5s ease}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  #toast b{color:var(--btc)}
+
+  /* ---------- tooltip beacon ---------- */
+  #tooltip{position:absolute;display:none;padding:9px 12px;font-size:11px;
+    line-height:1.6;pointer-events:none;z-index:20;min-width:190px}
+  #tooltip .t1{letter-spacing:2px;font-size:10px}
+  #tooltip .in{color:#8affc1}
+  #tooltip .out{color:var(--magenta)}
+  #tooltip .amt{font-size:13px;color:#fff}
+  #tooltip .dt{color:#7fa7b8}
+
+  /* ---------- intro ---------- */
+  #intro{position:fixed;inset:0;z-index:30;display:flex;align-items:center;
+    justify-content:center;background:radial-gradient(ellipse at 50% 40%,#0a1322 0%,#05070d 70%);
+    transition:opacity .9s ease}
+  #intro.off{opacity:0;pointer-events:none}
+  #introBox{width:min(680px,92vw);text-align:center;padding:0 12px}
+  #introBox h1{font-size:clamp(34px,6vw,58px);letter-spacing:8px;color:#fff;
+    text-shadow:0 0 30px rgba(0,229,255,.5)}
+  #introBox h1 b{color:var(--btc);text-shadow:0 0 30px rgba(247,147,26,.65)}
+  #introBox .sub{margin:14px 0 8px;font-size:13px;color:#8fd4e8;letter-spacing:2px}
+  #introBox .rules{margin:18px auto 26px;display:flex;gap:26px;justify-content:center;
+    font-size:12px;color:#9fc3d2}
+  #introBox .rules span{display:flex;align-items:center;gap:8px}
+  .bit0,.bit1{display:inline-flex;width:26px;height:26px;border-radius:6px;
+    align-items:center;justify-content:center;font-weight:bold;font-size:14px}
+  .bit0{border:1px solid var(--cyan);color:var(--cyan);box-shadow:0 0 12px rgba(0,229,255,.35)}
+  .bit1{border:1px solid var(--btc);color:var(--btc);box-shadow:0 0 12px rgba(247,147,26,.35)}
+  #inRow{display:flex;gap:10px;max-width:560px;margin:0 auto}
+  #addrInput{flex:1;padding:13px 16px;font-family:inherit;font-size:13px;color:#eaffff;
+    background:rgba(5,10,18,.9);border:1px solid var(--line);border-radius:8px;outline:none;
+    letter-spacing:1px;transition:all .25s}
+  #addrInput:focus{border-color:var(--cyan);box-shadow:0 0 18px rgba(0,229,255,.25)}
+  #addrInput.err{border-color:var(--magenta);animation:shake .35s}
+  @keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+  #goBtn{padding:13px 26px;font-family:inherit;font-size:13px;letter-spacing:3px;
+    font-weight:bold;color:#0a0f18;background:linear-gradient(135deg,var(--btc),#ffb347);
+    border:none;border-radius:8px;cursor:pointer;transition:all .25s}
+  #goBtn:hover{box-shadow:0 0 26px rgba(247,147,26,.6);transform:translateY(-1px)}
+  #goBtn:disabled{opacity:.6;cursor:wait;transform:none}
+  #introMsg{height:20px;margin-top:12px;font-size:12px;color:var(--magenta);letter-spacing:1px}
+  #presets{margin-top:20px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+  #presets .lab{width:100%;font-size:10px;letter-spacing:3px;color:#5f8598;margin-bottom:2px}
+  .chip{padding:7px 13px;font-family:inherit;font-size:11px;color:#9fd8ea;
+    background:rgba(0,229,255,.06);border:1px solid var(--line);border-radius:20px;
+    cursor:pointer;transition:all .2s;letter-spacing:1px}
+  .chip:hover{border-color:var(--btc);color:#ffd9a0;background:rgba(247,147,26,.08)}
+  #introFoot{margin-top:30px;font-size:10px;color:#4d6b7c;letter-spacing:2px;line-height:1.8}
+
+  /* ---------- selettore lingua ---------- */
+  #langSel{display:flex;gap:8px;justify-content:center;margin-bottom:20px}
+  #langSel .chip.sel{border-color:var(--btc);color:#ffd9a0;background:rgba(247,147,26,.14)}
+
+  /* ---------- lista transazioni ---------- */
+  #txmodal{position:fixed;inset:0;z-index:40;display:none;align-items:center;
+    justify-content:center;background:rgba(3,5,10,.78);backdrop-filter:blur(4px)}
+  #txmodal.open{display:flex}
+  #txBox{width:min(720px,94vw);max-height:80vh;display:flex;flex-direction:column;
+    overflow:hidden;padding:0}
+  #txHead{display:flex;align-items:center;justify-content:space-between;
+    padding:14px 20px;border-bottom:1px solid var(--line)}
+  #txHead h2{font-size:14px;letter-spacing:4px;color:var(--btc)}
+  #txClose{background:none;border:none;color:#8fd4e8;font-size:20px;cursor:pointer;
+    font-family:inherit}
+  #txClose:hover{color:#fff}
+  #txBody{padding:14px 20px 20px;overflow-y:auto;font-size:12px}
+  .txrow{display:flex;gap:12px;justify-content:space-between;align-items:center;
+    padding:6.5px 0;border-bottom:1px dashed rgba(0,229,255,.08)}
+  .txin{color:#2fd98c}
+  .txout{color:#ff4fa3}
+  .txdate{color:#7fa7b8;flex:0 0 92px}
+  .txblk{color:#7fa7b8;font-size:11px}
+  a.txid{color:#9feaff;text-decoration:none;font-size:11px}
+  a.txid:hover{text-decoration:underline}
+  .txnote{color:#7fa7b8;margin-bottom:10px;font-size:11px}
+
+  /* ---------- codex ---------- */
+  #codex{position:fixed;inset:0;z-index:40;display:none;align-items:center;
+    justify-content:center;background:rgba(3,5,10,.78);backdrop-filter:blur(4px)}
+  #codex.open{display:flex}
+  #codexBox{width:min(860px,94vw);max-height:86vh;display:flex;flex-direction:column;
+    padding:0;overflow:hidden}
+  #codexHead{display:flex;align-items:center;justify-content:space-between;
+    padding:14px 20px;border-bottom:1px solid var(--line)}
+  #codexHead h2{font-size:14px;letter-spacing:4px;color:var(--btc)}
+  #codexClose{background:none;border:none;color:#8fd4e8;font-size:20px;cursor:pointer;
+    font-family:inherit}
+  #codexClose:hover{color:#fff}
+  #codexTabs{display:flex;flex-wrap:wrap;gap:6px;padding:12px 20px 0}
+  #codexTabs button{padding:7px 12px;font-family:inherit;font-size:10.5px;letter-spacing:1.5px;
+    color:#7fa7b8;background:transparent;border:1px solid var(--line);border-radius:6px;
+    cursor:pointer;transition:all .2s}
+  #codexTabs button.act{color:#0a0f18;background:var(--cyan);border-color:var(--cyan);
+    font-weight:bold}
+  #codexBody{padding:18px 22px 24px;overflow-y:auto;font-size:12.5px;line-height:1.75;
+    color:#b9dbe8}
+  #codexBody h3{color:#fff;font-size:13px;letter-spacing:2px;margin:14px 0 6px}
+  #codexBody h3:first-child{margin-top:0}
+  #codexBody p{margin:0 0 10px}
+  #codexBody b{color:var(--btc)}
+  #codexBody em{color:var(--cyan);font-style:normal}
+  #codexBody code{background:rgba(0,229,255,.08);padding:1px 6px;border-radius:4px;
+    color:#9feaff;font-size:11.5px;word-break:break-all}
+  .bitgrid{font-size:11px;letter-spacing:1px;line-height:1.9;word-break:break-all;
+    background:rgba(0,0,0,.3);border:1px solid var(--line);border-radius:6px;
+    padding:10px 12px;margin:8px 0}
+  .bitgrid i{font-style:normal;color:var(--cyan)}
+  .bitgrid u{text-decoration:none;color:var(--btc)}
+  ::-webkit-scrollbar{width:9px}
+  ::-webkit-scrollbar-thumb{background:rgba(0,229,255,.2);border-radius:5px}
+  ::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+
+<div id="scene"></div>
+<div id="fx"></div>
+<div id="flash"></div>
+
+<!-- ============ HUD ============ -->
+<div id="hud">
+  <div id="brand" class="panel">
+    <h1>BIT<b>MAZE</b>//256</h1>
+    <div class="addr" id="hAddr">—</div>
+    <div class="typ" id="hType">—</div>
+  </div>
+
+  <div id="stats" class="panel">
+    <h2>// BLOCKCHAIN INTEL</h2>
+    <div class="row"><span class="k">SALDO</span><span class="v btc" id="stBal">—</span></div>
+    <div class="row"><span class="k">VALORE</span><span class="v eur" id="stEur">—</span></div>
+    <div class="row"><span class="k">RICEVUTI</span><span class="v" id="stRecv">—</span></div>
+    <div class="row"><span class="k">SPESI</span><span class="v" id="stSent">—</span></div>
+    <div class="row"><span class="k">TRANSAZIONI</span><span class="v" id="stTx">—</span></div>
+    <div class="row"><span class="k">PRIMA TRACCIA</span><span class="v" id="stFirst">—</span></div>
+    <div class="row"><span class="k">ULTIMA TRACCIA</span><span class="v" id="stLast">—</span></div>
+  </div>
+
+  <div id="dna" class="panel">
+    <h2>// DNA DEL LABIRINTO</h2>
+    <div id="dnaBar"><div class="z" id="dnaZ"></div><div class="o" id="dnaO"></div></div>
+    <div class="leg"><span id="dnaZL">0 × —</span><span id="dnaOL">1 × —</span></div>
+    <div class="row"><span class="k">SVOLTE</span><span class="v" id="dnaTurns">—</span></div>
+    <div class="row"><span class="k">CORRIDOIO MAX</span><span class="v" id="dnaRun">—</span></div>
+    <div class="row"><span class="k">LIVELLI (PONTI)</span><span class="v" id="dnaLvl">—</span></div>
+    <div class="row"><span class="k">CELLE UNICHE</span><span class="v" id="dnaCells">—</span></div>
+  </div>
+
+  <div id="tickerWrap" class="panel">
+    <div id="byteInfo"><span id="biL">SHA-256 STREAM</span><span id="biR">bit 0/256</span></div>
+    <div id="ticker"></div>
+    <div id="progress"><div id="progressBar"></div></div>
+  </div>
+
+  <div id="btns">
+    <button class="btn" id="btnCodex">📖 CODEX [C]</button>
+    <button class="btn" id="btnMode">🎥 CINEMA [F]</button>
+    <button class="btn" id="btnMute">🔊 AUDIO [M]</button>
+    <button class="btn" id="btnTxs">☰ TRANSAZIONI [T]</button>
+    <button class="btn" id="btnReset">↺ NUOVO [R]</button>
+    <button class="btn" id="btnSkip" style="display:none">▸▸ SALTA DISCESA [S]</button>
+  </div>
+
+  <div id="descCounter" class="panel">
+    <div id="dcBig">2<sup>256</sup></div>
+    <div id="dcSub">≈ 1,16 × 10⁷⁷ possibilità</div>
+    <div id="dcStage">UNIVERSO</div>
+  </div>
+
+  <div id="toast" class="panel"></div>
+  <div id="tooltip" class="panel"></div>
+</div>
+
+<div id="stageTitle"></div>
+
+<!-- ============ DECODIFICA ============ -->
+<div id="decode">
+  <div id="decodeBox" class="panel">
+    <h2>⛓ DECODIFICA · DALL'INDIRIZZO AL DNA DEL LABIRINTO</h2>
+    <div class="drow on"><span class="dlab">INDIRIZZO</span><div class="dval" id="decAddr"></div></div>
+    <div class="drow" id="rowBytes"><span class="dlab">BYTE UTF-8</span><div class="dval" id="decBytes"></div></div>
+    <div class="drow" id="rowHash"><span class="dlab">SHA-256</span><div class="dval" id="decHash"></div></div>
+    <div class="drow" id="rowBits"><span class="dlab">256 BIT</span><div class="dval" id="decBits"></div></div>
+    <button class="btn" id="decSkip">▸▸ SALTA</button>
+  </div>
+</div>
+
+<!-- ============ INTRO ============ -->
+<div id="intro">
+  <div id="introBox">
+    <h1>BIT<b>MAZE</b>//256</h1>
+    <div id="langSel">
+      <button class="chip sel" data-lang="it">🇮🇹 ITALIANO</button>
+      <button class="chip" data-lang="en">🇬🇧 ENGLISH</button>
+    </div>
+    <div class="sub" id="introSub">OGNI INDIRIZZO BITCOIN È UN LABIRINTO CHE NESSUNO HA MAI VISTO</div>
+    <div class="rules">
+      <span><i class="bit0">0</i> AVANTI</span>
+      <span><i class="bit1">1</i> SVOLTA</span>
+      <span>× 256 BIT DI SHA-256</span>
+    </div>
+    <div id="inRow">
+      <input id="addrInput" spellcheck="false" autocomplete="off"
+             placeholder="incolla un indirizzo BTC… (1…, 3…, bc1…)">
+      <button id="goBtn">GENERA</button>
+    </div>
+    <div id="introMsg"></div>
+    <div id="presets">
+      <div class="lab">// WALLET LEGGENDARI</div>
+      <button class="chip" data-addr="1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa">⛏ Genesis Block — Satoshi (2009)</button>
+      <button class="chip" data-addr="12cbQLTFMXRnSzktFkuoG3eHoMeFtpTu3S">🤝 Satoshi → Hal Finney (prima tx)</button>
+      <button class="chip" data-addr="34xp4vRoCGJym3xR7yCVPFHoCNxv4Twseo">🐋 Binance cold wallet</button>
+      <button class="chip" data-addr="bc1qgdjqv0av3q56jvd82tkdjpy7gdp9ut8tlqmgrpmv24sq90ecnvqqjwvw97">🧊 Bitfinex cold wallet</button>
+    </div>
+    <div id="introFoot">
+      DATI LIVE DA MEMPOOL.SPACE · NESSUNA CHIAVE RICHIESTA, SOLO INDIRIZZI PUBBLICI<br>
+      IL LABIRINTO È DETERMINISTICO: STESSO INDIRIZZO → STESSO LABIRINTO, PER SEMPRE
+    </div>
+  </div>
+</div>
+
+<!-- ============ LISTA TRANSAZIONI ============ -->
+<div id="txmodal">
+  <div id="txBox" class="panel">
+    <div id="txHead">
+      <h2 id="txTitle">☰ TRANSAZIONI</h2>
+      <button id="txClose">✕</button>
+    </div>
+    <div id="txBody"></div>
+  </div>
+</div>
+
+<!-- ============ CODEX ============ -->
+<div id="codex">
+  <div id="codexBox" class="panel">
+    <div id="codexHead">
+      <h2>⛓ CRYPTO CODEX</h2>
+      <button id="codexClose">✕</button>
+    </div>
+    <div id="codexTabs"></div>
+    <div id="codexBody"></div>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+/* ================================================================
+   COSTANTI & STATO
+================================================================ */
+const CELL = 4;          // lato di una cella del labirinto
+const LEVEL_H = 2.8;     // altezza di un "ponte" quando il percorso si incrocia
+const TUBE_R = 0.34;
+const RADIAL = 10;
+
+const COL_BTC = new THREE.Color('#f7931a');
+const COL_CYAN = new THREE.Color('#00e5ff');
+const COL_MAG = new THREE.Color('#ff2d95');
+const COL_GREEN = new THREE.Color('#37ffb0');
+
+const S = {
+  three: null,          // {renderer, scene, camera, composer, controls, ...}
+  address: null,
+  addrType: null,
+  hash: null,           // Uint8Array(32)
+  bits: null,           // Array(256) di 0/1
+  maze: null,           // {points, turns, meta, curve}
+  data: null,           // {stats, txs, price}
+  // animazione
+  bitsPerSec: 8,
+  progressBits: 0,      // avanza da 0 a 256
+  phase: 'idle',        // idle | build | cinema | orbit
+  paused: false,
+  cinemaT: 0,
+  muted: false,
+  audio: null,
+  lastBlipBit: -1,
+  beacons: [],
+  turnData: [],         // {bit, pos, shownAt}
+  labelData: [],        // {bit, sprite}
+  raycaster: new THREE.Raycaster(),
+  mouse: new THREE.Vector2(-2, -2),
+  lookTarget: new THREE.Vector3(),
+  factTimer: 0, factIdx: 0,
+};
+
+const $ = id => document.getElementById(id);
+
+/* ================================================================
+   UTILS — formattazione
+================================================================ */
+const fmtSats = s => s.toLocaleString(L.locale) + ' sat';
+function fmtBTC(sats){
+  const btc = sats / 1e8;
+  if (btc === 0) return '0 BTC';
+  return '₿ ' + btc.toLocaleString(L.locale, {maximumFractionDigits: 8});
+}
+const fmtDate = ts => new Date(ts * 1000).toLocaleDateString(L.locale,
+  {day:'2-digit', month:'short', year:'numeric'});
+const shortAddr = a => a.length > 26 ? a.slice(0,14) + '…' + a.slice(-10) : a;
+
+/* ================================================================
+   I18N — italiano / english
+================================================================ */
+const CREDIT = '<b style="color:#8fd4e8">GIORGIO LEGGIO</b>';
+const I18N = {
+it: {
+  locale: 'it-IT', cur: 'EUR', curSym: '€',
+  sub: 'OGNI INDIRIZZO BITCOIN È UN LABIRINTO CHE NESSUNO HA MAI VISTO',
+  rules: ['AVANTI', 'SVOLTA', '× 256 BIT DI SHA-256'],
+  placeholder: 'incolla un indirizzo BTC… (1…, 3…, bc1…)',
+  generate: 'GENERA', generating: 'INTERROGO LA CHAIN…',
+  badAddr: '✕ non sembra un indirizzo Bitcoin mainnet valido',
+  presetsLab: '// WALLET LEGGENDARI',
+  presets: ['⛏ Genesis Block — Satoshi (2009)', '🤝 Satoshi → Hal Finney (prima tx)',
+            '🐋 Binance cold wallet', '🧊 Bitfinex cold wallet'],
+  foot: `DATI LIVE DA MEMPOOL.SPACE · SOLO INDIRIZZI PUBBLICI, NESSUNA CHIAVE RICHIESTA<br>
+    IL LABIRINTO È DETERMINISTICO: STESSO INDIRIZZO → STESSO LABIRINTO, PER SEMPRE<br><br>
+    ${CREDIT} · SVILUPPATO CON CLAUDE FABLE · LUGLIO 2026`,
+  statsH: '// BLOCKCHAIN INTEL',
+  statLabels: ['SALDO', 'VALORE', 'RICEVUTI', 'SPESI', 'TRANSAZIONI', 'PRIMA TRACCIA', 'ULTIMA TRACCIA'],
+  dnaH: '// DNA DEL LABIRINTO',
+  dnaLabels: ['SVOLTE', 'CORRIDOIO MAX', 'LIVELLI (PONTI)', 'CELLE UNICHE'],
+  steps: 'passi', offline: 'offline', never: 'mai', nd: 'n/d',
+  btns: {codex: '📖 CODEX [C]', cinema: '🎥 CINEMA [F]', orbit: '🖱 ORBITA [F]',
+    audio: '🔊 AUDIO [M]', muted: '🔇 MUTO [M]', neu: '↺ NUOVO [R]',
+    skip: '▸▸ SALTA DISCESA [S]', txs: '☰ TRANSAZIONI [T]', skipDec: '▸▸ SALTA'},
+  codexH: '⛓ CRYPTO CODEX',
+  decodeH: "⛓ DECODIFICA · DALL'INDIRIZZO AL DNA DEL LABIRINTO",
+  decodeLabs: ['INDIRIZZO', 'BYTE UTF-8', 'SHA-256', '256 BIT'],
+  stages: ['UNIVERSO', 'AMMASSO DI GALASSIE', 'GALASSIA', 'SISTEMA STELLARE',
+           'PIANETA', 'SUPERFICIE PLANETARIA', 'METROPOLI', 'COORDINATE ATOMICHE'],
+  poss: 'possibilità', possLeft: 'possibilità rimaste',
+  onlyYou: 'QUESTO PUNTO ESISTE SOLO PER QUESTO INDIRIZZO',
+  coordReached: 'COORDINATA RAGGIUNTA',
+  dico: 'DICOTOMIA', halv: 'dimezzamento', streamDone: 'SHA-256 STREAM · COMPLETO',
+  treasure: '⛝ TESORO',
+  tipStraight: '→ AVANTI', tipRight: '↱ SVOLTA A DESTRA', tipLeft: '↰ SVOLTA A SINISTRA',
+  tipLevel: (lvl, br, st) => `livello ${lvl}${br ? ' (ponte)' : ''} · passo ${st}/256`,
+  txT: '☰ TRANSAZIONI', txIn: '▲ ENTRATA', txOut: '▼ USCITA', txBlock: 'blocco',
+  txNote: (n, tot) => `mostrate le ultime ${n} transazioni di ${tot} totali`,
+  txEmpty: 'nessuna transazione confermata: indirizzo vergine (o modalità offline)',
+  factDico: '<b>DICOTOMIA COSMICA</b>: ogni bit dimezza lo spazio delle possibilità. 0 = una metà, 1 = l\'altra. Dopo 256 tagli resterà <b>un solo punto</b> tra 2²⁵⁶ — e nessun altro indirizzo potrà mai raggiungerlo.',
+  factCoord: 'Coordinata unica raggiunta: qui, e <b>solo qui</b>, sorge il tuo labirinto. Ora gli stessi 256 bit disegnano il percorso: <i style="color:var(--cyan)">0 = dritto</i>, <b>1 = svolta</b>.',
+  factReplay: '⏳ <b>REPLAY STORICO</b>: il forziere rivive la storia del wallet dalla prima transazione. Pioggia d\'oro = depositi, fontana verso il cielo = prelievi. La data scorre sopra il vetro.',
+  factHistory: 'Storia completata: il mucchio di monete è il <b>saldo attuale</b>. Ecco dall\'alto la forma unica del tuo labirinto — ora esplora liberamente con il mouse.',
+  factMaze: 'Labirinto completato: <b>256 piastrelle</b>, una per bit. Ciano = 0 (dritto), arancio = 1 (svolta). Passa il mouse sulle piastrelle per leggere il codice, <b>[C]</b> per il Codex.',
+  factOffline: '⚠ <b>mempool.space</b> non raggiungibile: labirinto in modalità offline (la geometria è comunque esatta, mancano solo saldo e transazioni).',
+  facts: [
+    'Le combinazioni di 256 bit sono <b>2^256 ≈ 1,16 × 10⁷⁷</b>: un numero paragonabile agli atomi dell\'universo osservabile. Questo labirinto è, con certezza statistica, unico.',
+    'Il 22 maggio 2010 Laszlo Hanyecz pagò <b>10.000 BTC per due pizze</b>. È il Pizza Day: il giorno più costoso della storia della ristorazione.',
+    'Nel blocco Genesis Satoshi incise: <em>"The Times 03/Jan/2009 Chancellor on brink of second bailout for banks"</em>. Un timestamp e una frecciatina, in un colpo solo.',
+    'La curva ellittica di Bitcoin, <b>secp256k1</b>, è tutta qui: <em>y² = x³ + 7</em>. Sette. Solo sette.',
+    'Si stima che <b>3–4 milioni di BTC</b> siano persi per sempre: chiavi dimenticate, hard disk in discarica. Deflazione by design (e by sbadataggine).',
+    'Ogni <b>210.000 blocchi</b> (~4 anni) la ricompensa dei miner si dimezza: è l\'halving. Il codice è più affidabile delle banche centrali.',
+    'Un indirizzo legacy non è la chiave pubblica: è <b>RIPEMD-160(SHA-256(pubkey))</b> + checksum. Hash dentro hash dentro hash.',
+    'Base58 esclude <b>0, O, I, l</b> apposta: niente ambiguità quando ricopi un indirizzo a mano. UX design del 2009.',
+    'La difficoltà di mining si ricalibra ogni <b>2016 blocchi</b> per tenere il ritmo di ~1 blocco ogni 10 minuti. Sempre. Ovunque. Da 15 anni.',
+    '<b>1 satoshi = 0,00000001 BTC</b>. Il tuo saldo, in fondo, è solo un intero a 64 bit molto ambizioso.',
+    '<em>"Not your keys, not your coins."</em> Questo visualizzatore usa solo indirizzi pubblici: le chiavi private non lasciano MAI il tuo wallet.',
+    'Cambia <b>un solo carattere</b> dell\'indirizzo e SHA-256 produce un hash completamente diverso: effetto valanga. Il labirinto diventerebbe irriconoscibile.',
+    'Gli indirizzi <b>bc1p</b> (Taproot, 2021) usano firme di Schnorr: multi-firma che sembrano firme singole. Privacy tramite matematica.',
+    '<em>"Privacy is necessary for an open society in the electronic age."</em> — Eric Hughes, <b>A Cypherpunk\'s Manifesto</b> (1993). Bitcoin è nato su quella mailing list.',
+    'La città che vedi intorno è la metafora giusta: i <b>cypherpunk</b> scrivevano codice per difendere la libertà quando nessuno ci credeva. Satoshi era uno di loro.',
+    'La discesa iniziale non è scenografia: è una <b>bisezione binaria</b> vera. 256 dimezzamenti = 1 punto tra 2²⁵⁶, e un solo bit diverso ti avrebbe portato in un\'altra galassia. Letteralmente.',
+  ],
+  codexTabs: ctx => [
+    {t: 'IL TUO SIGILLO', h: `
+      <h3>DALL'INDIRIZZO AL LABIRINTO</h3>
+      <p>Indirizzo: <code>${ctx.addr}</code><br>Tipo: <em>${ctx.typeLabel}</em></p>
+      <p>Prendo i byte UTF-8 dell'indirizzo e li do in pasto a <b>SHA-256</b> — la stessa
+      funzione che i miner calcolano miliardi di miliardi di volte al secondo. Ne escono
+      esattamente <em>256 bit</em>, il DNA del labirinto:</p>
+      <p>SHA-256: <code>${ctx.hash}</code></p>
+      <div class="bitgrid">${ctx.bits}</div>
+      <p><b>ATTO I — LA DISCESA.</b> Ogni bit dimezza lo spazio: i bit pari tagliano
+      Est/Ovest, i dispari Nord/Sud (<em>coordinate di Morton</em>). Dopo 256 dimezzamenti
+      resta <em>una</em> cella tra 2²⁵⁶ — matematicamente <b>iniettivo</b>: indirizzi
+      diversi arrivano SEMPRE in punti diversi.</p>
+      <p><b>ATTO II — IL LABIRINTO.</b> Gli stessi bit disegnano il percorso:
+      <i style="color:var(--cyan)">0 = un passo avanti</i> · <b>1 = svolta (destra/sinistra
+      alternate) + passo</b>. Le celle rivisitate salgono di livello e diventano ponti.
+      Deterministico al 100%: stesso indirizzo, stessa discesa, stesso labirinto, per sempre.</p>
+      ${ctx.dec}`},
+    {t: 'SHA-256', h: `
+      <h3>IL FRULLATORE COSMICO</h3>
+      <p><b>SHA-256</b> è una funzione di hash: mangia dati di qualsiasi lunghezza e sputa
+      sempre 256 bit. È il cuore di Bitcoin: identifica blocchi e transazioni, è il
+      bersaglio del mining e — doppiato con RIPEMD-160 — genera gli indirizzi.</p>
+      <p>① <em>A senso unico</em>: dall'hash non si torna ai dati. Nemmeno con tutti i
+      computer della Terra.<br>
+      ② <em>Effetto valanga</em>: cambi un bit in ingresso e in media metà dei 256 bit
+      in uscita si ribalta.<br>
+      ③ <em>Resistenza alle collisioni</em>: trovare due input con lo stesso hash richiede
+      ~2¹²⁸ tentativi. L'universo si spegnerebbe prima.</p>
+      <p>Internamente: 64 round di rotazioni, XOR e somme modulari su 8 registri da 32 bit.
+      Brutale, elegante, dal 2001 nessuno l'ha mai scalfito.</p>`},
+    {t: 'CHIAVI & CURVE', h: `
+      <h3>ECDSA SU SECP256K1</h3>
+      <p>Tutto parte da una <b>chiave privata</b>: un numero a caso tra 1 e ~2²⁵⁶.
+      Puoi generarne una lanciando una moneta 256 volte.</p>
+      <p>La <b>chiave pubblica</b> è un punto sulla curva <code>y² = x³ + 7 (mod p)</code>,
+      ottenuto "moltiplicando" un generatore G per la chiave privata. La moltiplicazione è
+      facile, l'inverso (il logaritmo discreto) è computazionalmente impossibile: per
+      questo puoi mostrare la chiave pubblica al mondo.</p>
+      <p>Quando spendi, <b>firmi</b> con la privata; chiunque verifica con la pubblica.
+      Nessun segreto viaggia mai in rete.</p>
+      <p>Nerd bonus: Satoshi scelse secp256k1 perché "nothing up my sleeve" — costanti
+      semplici, niente parametri sospetti scelti da agenzie a tre lettere.</p>`},
+    {t: 'INDIRIZZI', h: `
+      <h3>BASE58CHECK (1… e 3…)</h3>
+      <p><code>privkey → pubkey → SHA-256 → RIPEMD-160 → +versione → +checksum → Base58</code>.
+      Il checksum sono i primi 4 byte di un <em>doppio</em> SHA-256: sbagli una lettera e
+      il wallet ti blocca prima di spedire fondi nel vuoto.</p>
+      <p>Base58 = Base64 meno <b>0, O, I, l</b>: tutto ciò che a occhio si confonde.</p>
+      <h3>BECH32 (bc1…)</h3>
+      <p>Lo standard SegWit (BIP-173): solo minuscole, 32 simboli, e un checksum <b>BCH</b>
+      che non solo rileva gli errori — sa anche <em>dove</em> sono. Più efficiente nei QR
+      e con fee più basse.</p>
+      <p>Gli indirizzi <b>bc1p</b> sono Taproot (Bech32m, 2021): firme di Schnorr e script
+      nascosti in alberi di Merkle.</p>`},
+    {t: 'UTXO & SATOSHI', h: `
+      <h3>NON ESISTONO "CONTI"</h3>
+      <p>Bitcoin non ha saldi: ha <b>UTXO</b> — Unspent Transaction Outputs. Il tuo "saldo"
+      è la somma delle uscite di transazione non ancora spese che il tuo indirizzo può
+      sbloccare. Come monete di taglio arbitrario: per pagare ne fondi alcune e ricevi il
+      resto su un nuovo output.</p>
+      <p>Il pulsante <b>☰ TRANSAZIONI</b> mostra le ultime tx reali di questo indirizzo:
+      <em style="color:#2fd98c">▲ entrate</em> e <em style="color:#ff4fa3">▼ uscite</em>,
+      con link diretto all'esploratore blockchain.</p>
+      <h3>SATOSHI</h3>
+      <p>1 BTC = 100.000.000 sat. Il protocollo conta solo in satoshi, interi a 64 bit.
+      Totale finale: ~20.999.999,9769 BTC — mai più di 21 milioni, garantito dalla
+      matematica, non dalla fiducia.</p>`},
+    {t: 'NUMERI ASSURDI', h: `
+      <h3>QUANTO È GRANDE 2²⁵⁶?</h3>
+      <p><code>115.792.089.237.316.195.423.570.985.008.687.907.853.<br>
+      269.984.665.640.564.039.457.584.007.913.129.639.936</code></p>
+      <p>Se ogni atomo della Terra fosse un computer che prova un miliardo di chiavi al
+      secondo dall'inizio dell'universo… avresti coperto una frazione ridicola dello
+      spazio. Solo <em>contare</em> fino a 2²⁵⁶ richiederebbe più energia di quella
+      emessa dal Sole nella sua intera vita.</p>
+      <h3>QUINDI QUESTO LABIRINTO…</h3>
+      <p>…è uno tra 2²⁵⁶ possibili. Nessun altro indirizzo, passato o futuro, genererà
+      mai questo percorso. Stai guardando l'impronta geometrica di un punto preciso dello
+      spazio crittografico. E nessuno l'aveva mai vista prima di te.</p>`},
+  ],
+  decB58: d => `<h3>DECODIFICA BASE58CHECK REALE</h3>
+    <p>Il tuo indirizzo, riportato ai suoi ${d.len} byte originali (1 byte di versione
+    <code>0x${d.ver}</code> + 20 byte di hash della chiave + 4 byte di checksum):</p>
+    <div class="bitgrid">${d.bin}</div>`,
+  decBech: bin => `<h3>DECODIFICA BECH32 REALE</h3>
+    <p>Bech32 lavora a gruppi di <em>5 bit</em> (32 simboli). La data-part del tuo
+    indirizzo, gruppo per gruppo (il primo è la witness version):</p>
+    <div class="bitgrid">${bin}</div>`,
+},
+en: {
+  locale: 'en-US', cur: 'USD', curSym: '$',
+  sub: 'EVERY BITCOIN ADDRESS IS A MAZE NO ONE HAS EVER SEEN',
+  rules: ['FORWARD', 'TURN', '× 256 BITS OF SHA-256'],
+  placeholder: 'paste a BTC address… (1…, 3…, bc1…)',
+  generate: 'GENERATE', generating: 'QUERYING THE CHAIN…',
+  badAddr: '✕ that doesn\'t look like a valid mainnet Bitcoin address',
+  presetsLab: '// LEGENDARY WALLETS',
+  presets: ['⛏ Genesis Block — Satoshi (2009)', '🤝 Satoshi → Hal Finney (first tx)',
+            '🐋 Binance cold wallet', '🧊 Bitfinex cold wallet'],
+  foot: `LIVE DATA FROM MEMPOOL.SPACE · PUBLIC ADDRESSES ONLY, NO KEYS REQUIRED<br>
+    THE MAZE IS DETERMINISTIC: SAME ADDRESS → SAME MAZE, FOREVER<br><br>
+    ${CREDIT} · BUILT WITH CLAUDE FABLE · JULY 2026`,
+  statsH: '// BLOCKCHAIN INTEL',
+  statLabels: ['BALANCE', 'VALUE', 'RECEIVED', 'SPENT', 'TRANSACTIONS', 'FIRST SEEN', 'LAST SEEN'],
+  dnaH: '// MAZE DNA',
+  dnaLabels: ['TURNS', 'LONGEST RUN', 'LEVELS (BRIDGES)', 'UNIQUE CELLS'],
+  steps: 'steps', offline: 'offline', never: 'never', nd: 'n/a',
+  btns: {codex: '📖 CODEX [C]', cinema: '🎥 CINEMA [F]', orbit: '🖱 ORBIT [F]',
+    audio: '🔊 AUDIO [M]', muted: '🔇 MUTED [M]', neu: '↺ NEW [R]',
+    skip: '▸▸ SKIP DESCENT [S]', txs: '☰ TRANSACTIONS [T]', skipDec: '▸▸ SKIP'},
+  codexH: '⛓ CRYPTO CODEX',
+  decodeH: '⛓ DECODING · FROM ADDRESS TO MAZE DNA',
+  decodeLabs: ['ADDRESS', 'UTF-8 BYTES', 'SHA-256', '256 BITS'],
+  stages: ['UNIVERSE', 'GALAXY CLUSTER', 'GALAXY', 'STAR SYSTEM',
+           'PLANET', 'PLANETARY SURFACE', 'METROPOLIS', 'ATOMIC COORDINATES'],
+  poss: 'possibilities', possLeft: 'possibilities left',
+  onlyYou: 'THIS POINT EXISTS FOR THIS ADDRESS ONLY',
+  coordReached: 'COORDINATE REACHED',
+  dico: 'DICHOTOMY', halv: 'halving', streamDone: 'SHA-256 STREAM · COMPLETE',
+  treasure: '⛝ TREASURE',
+  tipStraight: '→ FORWARD', tipRight: '↱ TURN RIGHT', tipLeft: '↰ TURN LEFT',
+  tipLevel: (lvl, br, st) => `level ${lvl}${br ? ' (bridge)' : ''} · step ${st}/256`,
+  txT: '☰ TRANSACTIONS', txIn: '▲ IN', txOut: '▼ OUT', txBlock: 'block',
+  txNote: (n, tot) => `showing the latest ${n} of ${tot} transactions`,
+  txEmpty: 'no confirmed transactions: virgin address (or offline mode)',
+  factDico: '<b>COSMIC DICHOTOMY</b>: each bit halves the space of possibilities. 0 = one half, 1 = the other. After 256 cuts, <b>a single point</b> among 2²⁵⁶ will remain — and no other address can ever reach it.',
+  factCoord: 'Unique coordinate reached: here, and <b>only here</b>, your maze rises. Now the same 256 bits draw the path: <i style="color:var(--cyan)">0 = straight</i>, <b>1 = turn</b>.',
+  factReplay: '⏳ <b>HISTORY REPLAY</b>: the vault relives the wallet\'s story from its first transaction. Golden rain = deposits, fountain to the sky = withdrawals. The date scrolls above the glass.',
+  factHistory: 'History complete: the coin pile is the <b>current balance</b>. Here is your maze\'s unique shape from above — now explore freely with the mouse.',
+  factMaze: 'Maze complete: <b>256 tiles</b>, one per bit. Cyan = 0 (straight), orange = 1 (turn). Hover the tiles to read the code, <b>[C]</b> for the Codex.',
+  factOffline: '⚠ <b>mempool.space</b> unreachable: maze in offline mode (geometry is still exact — only balance and transactions are missing).',
+  facts: [
+    'There are <b>2^256 ≈ 1.16 × 10⁷⁷</b> combinations of 256 bits — comparable to the number of atoms in the observable universe. This maze is, with statistical certainty, unique.',
+    'On May 22, 2010 Laszlo Hanyecz paid <b>10,000 BTC for two pizzas</b>. Pizza Day: the most expensive meal in restaurant history.',
+    'In the Genesis block Satoshi engraved: <em>"The Times 03/Jan/2009 Chancellor on brink of second bailout for banks"</em>. A timestamp and a jab, in one stroke.',
+    'Bitcoin\'s elliptic curve, <b>secp256k1</b>, is just this: <em>y² = x³ + 7</em>. Seven. Just seven.',
+    'An estimated <b>3–4 million BTC</b> are lost forever: forgotten keys, hard drives in landfills. Deflation by design (and by carelessness).',
+    'Every <b>210,000 blocks</b> (~4 years) the miner reward halves: the halving. Code more reliable than central banks.',
+    'A legacy address is not the public key: it\'s <b>RIPEMD-160(SHA-256(pubkey))</b> + checksum. Hashes inside hashes inside hashes.',
+    'Base58 deliberately excludes <b>0, O, I, l</b>: no ambiguity when copying an address by hand. UX design, 2009 edition.',
+    'Mining difficulty retargets every <b>2016 blocks</b> to keep ~1 block every 10 minutes. Always. Everywhere. For 15 years.',
+    '<b>1 satoshi = 0.00000001 BTC</b>. Your balance is, deep down, just a very ambitious 64-bit integer.',
+    '<em>"Not your keys, not your coins."</em> This visualizer uses public addresses only: private keys NEVER leave your wallet.',
+    'Change <b>a single character</b> of the address and SHA-256 produces a completely different hash: the avalanche effect. The maze would become unrecognizable.',
+    '<b>bc1p</b> addresses (Taproot, 2021) use Schnorr signatures: multi-sigs that look like single sigs. Privacy through mathematics.',
+    '<em>"Privacy is necessary for an open society in the electronic age."</em> — Eric Hughes, <b>A Cypherpunk\'s Manifesto</b> (1993). Bitcoin was born on that mailing list.',
+    'The city around you is the right metaphor: the <b>cypherpunks</b> wrote code to defend freedom when nobody believed in it. Satoshi was one of them.',
+    'The opening descent is not scenery: it\'s a real <b>binary bisection</b>. 256 halvings = 1 point among 2²⁵⁶, and a single different bit would have landed you in another galaxy. Literally.',
+  ],
+  codexTabs: ctx => [
+    {t: 'YOUR SEAL', h: `
+      <h3>FROM ADDRESS TO MAZE</h3>
+      <p>Address: <code>${ctx.addr}</code><br>Type: <em>${ctx.typeLabel}</em></p>
+      <p>I take the address's UTF-8 bytes and feed them to <b>SHA-256</b> — the same
+      function miners compute quintillions of times per second. Out come exactly
+      <em>256 bits</em>, the maze's DNA:</p>
+      <p>SHA-256: <code>${ctx.hash}</code></p>
+      <div class="bitgrid">${ctx.bits}</div>
+      <p><b>ACT I — THE DESCENT.</b> Each bit halves the space: even bits cut East/West,
+      odd bits North/South (<em>Morton coordinates</em>). After 256 halvings one cell
+      among 2²⁵⁶ remains — mathematically <b>injective</b>: different addresses ALWAYS
+      land on different points.</p>
+      <p><b>ACT II — THE MAZE.</b> The same bits draw the path:
+      <i style="color:var(--cyan)">0 = one step forward</i> · <b>1 = turn (alternating
+      right/left) + step</b>. Revisited cells rise a level and become bridges.
+      100% deterministic: same address, same descent, same maze, forever.</p>
+      ${ctx.dec}`},
+    {t: 'SHA-256', h: `
+      <h3>THE COSMIC BLENDER</h3>
+      <p><b>SHA-256</b> is a hash function: it eats data of any length and always spits
+      out 256 bits. It's Bitcoin's beating heart: it identifies blocks and transactions,
+      it's the mining target, and — doubled with RIPEMD-160 — it generates addresses.</p>
+      <p>① <em>One-way</em>: you can't go back from hash to data. Not with every computer
+      on Earth.<br>
+      ② <em>Avalanche effect</em>: flip one input bit and on average half of the 256
+      output bits flip.<br>
+      ③ <em>Collision resistance</em>: finding two inputs with the same hash takes ~2¹²⁸
+      attempts. The universe would go dark first.</p>
+      <p>Inside: 64 rounds of rotations, XORs and modular additions over eight 32-bit
+      registers. Brutal, elegant, unscratched since 2001.</p>`},
+    {t: 'KEYS & CURVES', h: `
+      <h3>ECDSA ON SECP256K1</h3>
+      <p>Everything starts from a <b>private key</b>: a random number between 1 and ~2²⁵⁶.
+      You could generate one by flipping a coin 256 times.</p>
+      <p>The <b>public key</b> is a point on the curve <code>y² = x³ + 7 (mod p)</code>,
+      obtained by "multiplying" a generator G by your private key. Multiplication is easy;
+      the inverse (the discrete logarithm) is computationally impossible — which is why
+      you can show your public key to the whole world.</p>
+      <p>When you spend, you <b>sign</b> with the private key; anyone verifies with the
+      public one. No secret ever travels the network.</p>
+      <p>Nerd bonus: Satoshi picked secp256k1 for its "nothing up my sleeve" constants —
+      no suspicious parameters chosen by three-letter agencies.</p>`},
+    {t: 'ADDRESSES', h: `
+      <h3>BASE58CHECK (1… and 3…)</h3>
+      <p><code>privkey → pubkey → SHA-256 → RIPEMD-160 → +version → +checksum → Base58</code>.
+      The checksum is the first 4 bytes of a <em>double</em> SHA-256: mistype one letter
+      and your wallet stops you before funds vanish into the void.</p>
+      <p>Base58 = Base64 minus <b>0, O, I, l</b>: everything the eye confuses.</p>
+      <h3>BECH32 (bc1…)</h3>
+      <p>The SegWit standard (BIP-173): lowercase only, 32 symbols, and a <b>BCH</b>
+      checksum that doesn't just detect errors — it knows <em>where</em> they are.
+      More efficient in QR codes, with lower fees.</p>
+      <p><b>bc1p</b> addresses are Taproot (Bech32m, 2021): Schnorr signatures and
+      scripts hidden in Merkle trees.</p>`},
+    {t: 'UTXO & SATOSHI', h: `
+      <h3>THERE ARE NO "ACCOUNTS"</h3>
+      <p>Bitcoin has no balances: it has <b>UTXOs</b> — Unspent Transaction Outputs.
+      Your "balance" is the sum of all unspent outputs your address can unlock. Like coins
+      of arbitrary denominations: to pay, you melt some and get change on a new output.</p>
+      <p>The <b>☰ TRANSACTIONS</b> button shows this address's latest real txs:
+      <em style="color:#2fd98c">▲ incoming</em> and <em style="color:#ff4fa3">▼ outgoing</em>,
+      each linked to a blockchain explorer.</p>
+      <h3>SATOSHI</h3>
+      <p>1 BTC = 100,000,000 sats. The protocol only counts satoshis, 64-bit integers.
+      Final total: ~20,999,999.9769 BTC — never more than 21 million, guaranteed by math,
+      not by trust.</p>`},
+    {t: 'ABSURD NUMBERS', h: `
+      <h3>HOW BIG IS 2²⁵⁶?</h3>
+      <p><code>115,792,089,237,316,195,423,570,985,008,687,907,853,<br>
+      269,984,665,640,564,039,457,584,007,913,129,639,936</code></p>
+      <p>If every atom on Earth were a computer trying a billion keys per second since
+      the beginning of the universe… you'd have covered a laughable fraction of the
+      space. Merely <em>counting</em> to 2²⁵⁶ would take more energy than the Sun will
+      emit in its entire lifetime.</p>
+      <h3>SO THIS MAZE…</h3>
+      <p>…is one among 2²⁵⁶. No other address, past or future, will ever generate this
+      path. You're looking at the geometric fingerprint of one precise point in
+      cryptographic space. And nobody had ever seen it before you.</p>`},
+  ],
+  decB58: d => `<h3>REAL BASE58CHECK DECODING</h3>
+    <p>Your address, brought back to its ${d.len} original bytes (1 version byte
+    <code>0x${d.ver}</code> + 20 bytes of key hash + 4 checksum bytes):</p>
+    <div class="bitgrid">${d.bin}</div>`,
+  decBech: bin => `<h3>REAL BECH32 DECODING</h3>
+    <p>Bech32 works in groups of <em>5 bits</em> (32 symbols). Your address's data-part,
+    group by group (the first is the witness version):</p>
+    <div class="bitgrid">${bin}</div>`,
+},
+};
+let L = I18N[localStorage.getItem('bitmaze_lang') || 'it'] || I18N.it;
+
+function applyLang(code){
+  L = I18N[code];
+  localStorage.setItem('bitmaze_lang', code);
+  document.querySelectorAll('#langSel .chip').forEach(c =>
+    c.classList.toggle('sel', c.dataset.lang === code));
+  $('introSub').textContent = L.sub;
+  document.querySelector('#introBox .rules').innerHTML =
+    `<span><i class="bit0">0</i> ${L.rules[0]}</span>` +
+    `<span><i class="bit1">1</i> ${L.rules[1]}</span>` +
+    `<span>${L.rules[2]}</span>`;
+  $('addrInput').placeholder = L.placeholder;
+  $('goBtn').textContent = L.generate;
+  document.querySelector('#presets .lab').textContent = L.presetsLab;
+  document.querySelectorAll('#presets .chip').forEach((c, i) =>
+    c.textContent = L.presets[i]);
+  $('introFoot').innerHTML = L.foot;
+  document.querySelector('#stats h2').textContent = L.statsH;
+  document.querySelectorAll('#stats .k').forEach((k, i) =>
+    k.textContent = L.statLabels[i]);
+  document.querySelector('#dna h2').textContent = L.dnaH;
+  document.querySelectorAll('#dna .row .k').forEach((k, i) =>
+    k.textContent = L.dnaLabels[i]);
+  $('btnCodex').textContent = L.btns.codex;
+  $('btnMode').textContent = L.btns.cinema;
+  $('btnMute').textContent = S.muted ? L.btns.muted : L.btns.audio;
+  $('btnReset').textContent = L.btns.neu;
+  $('btnTxs').textContent = L.btns.txs;
+  $('btnSkip').textContent = L.btns.skip;
+  $('decSkip').textContent = L.btns.skipDec;
+  document.querySelector('#codexHead h2').textContent = L.codexH;
+  document.querySelector('#decodeBox h2').textContent = L.decodeH;
+  document.querySelectorAll('#decodeBox .dlab').forEach((k, i) =>
+    k.textContent = L.decodeLabs[i]);
+  $('txTitle').textContent = L.txT;
+}
+
+/* ================================================================
+   CRITTOGRAFIA — SHA-256, Base58, Bech32 (solo decodifica didattica)
+================================================================ */
+async function sha256(str){
+  if (!crypto.subtle) throw new Error('WebCrypto non disponibile: apri la pagina da un server locale o via https.');
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+  return new Uint8Array(d);
+}
+
+const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+function base58decode(s){
+  let n = 0n;
+  for (const c of s){
+    const i = B58.indexOf(c);
+    if (i < 0) return null;
+    n = n * 58n + BigInt(i);
+  }
+  let hex = n.toString(16);
+  if (hex.length % 2) hex = '0' + hex;
+  const bytes = hex.match(/../g)?.map(h => parseInt(h, 16)) ?? [];
+  for (const c of s){ if (c === '1') bytes.unshift(0); else break; }
+  return new Uint8Array(bytes);
+}
+
+const BECH = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+function bech32groups(s){
+  // ritorna i gruppi da 5 bit della data-part (senza verifica checksum: uso didattico)
+  const data = s.toLowerCase().slice(4); // salta 'bc1' + niente: hrp='bc', sep='1'
+  const out = [];
+  for (const c of data){
+    const v = BECH.indexOf(c);
+    if (v < 0) return null;
+    out.push(v);
+  }
+  return out;
+}
+
+function detectType(a){
+  if (/^1[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(a))  return {ok:true, type:'P2PKH', label:'P2PKH · Legacy (Base58Check)'};
+  if (/^3[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(a))  return {ok:true, type:'P2SH', label:'P2SH · Script (Base58Check)'};
+  const l = a.toLowerCase();
+  if (/^bc1q[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{38}$/.test(l))  return {ok:true, type:'P2WPKH', label:'P2WPKH · SegWit nativo (Bech32)'};
+  if (/^bc1q[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$/.test(l))  return {ok:true, type:'P2WSH', label:'P2WSH · SegWit script (Bech32)'};
+  if (/^bc1p[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$/.test(l))  return {ok:true, type:'P2TR', label:'P2TR · Taproot (Bech32m)'};
+  if (/^bc1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{8,87}$/i.test(a)) return {ok:true, type:'SegWit', label:'SegWit (Bech32)'};
+  return {ok:false};
+}
+
+function bitsFromBytes(bytes){
+  const bits = [];
+  for (const b of bytes)
+    for (let i = 7; i >= 0; i--) bits.push((b >> i) & 1);
+  return bits;
+}
+
+const toHex = bytes => [...bytes].map(b => b.toString(16).padStart(2,'0')).join('');
+
+/* ================================================================
+   API — mempool.space (tollerante ai fallimenti: modalità offline)
+================================================================ */
+async function fetchAddressData(addr){
+  const base = 'https://mempool.space/api';
+  const get = async url => {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  };
+  const out = {stats:null, txs:[], price:null, offline:false};
+  try {
+    const [stats, txs, price] = await Promise.all([
+      get(`${base}/address/${addr}`),
+      get(`${base}/address/${addr}/txs`).catch(() => []),
+      get(`${base}/v1/prices`).catch(() => null),
+    ]);
+    out.stats = stats; out.txs = txs; out.price = price;
+  } catch(e){
+    out.offline = true;
+  }
+  // vera prima attività on-chain: le /txs coprono solo le ultime ~50 tx,
+  // ma la storia del forziere deve partire dal giorno zero del wallet
+  try {
+    const r = await fetch(`https://blockchain.info/q/addressfirstseen/${addr}?cors=true`);
+    if (r.ok){
+      const ts = parseInt((await r.text()).trim(), 10);
+      if (ts > 1230000000) out.firstSeen = ts; // sanity: dopo il genesis block
+    }
+  } catch(e){ /* opzionale: senza, il replay parte dalla finestra visibile */ }
+  return out;
+}
+
+// quanti sat entrano/escono da questo indirizzo in una tx
+function txNetForAddress(tx, addr){
+  let inSum = 0, outSum = 0;
+  for (const v of tx.vout || [])
+    if (v.scriptpubkey_address === addr) inSum += v.value;
+  for (const v of tx.vin || [])
+    if (v.prevout && v.prevout.scriptpubkey_address === addr) outSum += v.prevout.value;
+  return inSum - outSum;
+}
+
+/* ================================================================
+   IL LABIRINTO — 0 avanti, 1 svolta (senso alternato) + ponti 3D
+================================================================ */
+function buildMaze(bits){
+  const DIRS = [[0,-1],[1,0],[0,1],[-1,0]]; // N E S W su griglia XZ
+  let d = 1, sign = 1, x = 0, z = 0;
+  const visits = new Map([['0,0', 1]]);
+  const points = [new THREE.Vector3(0, 0, 0)];
+  const steps = [];
+  let maxLvl = 0, run = 0, maxRun = 0, ones = 0;
+
+  bits.forEach((bit, i) => {
+    const dIn = d;
+    let turn = 0;
+    if (bit){
+      turn = sign;              // +1 = destra, -1 = sinistra
+      d = (d + sign + 4) % 4;
+      sign = -sign;
+      ones++;
+      run = 0;
+    } else {
+      run++;
+      if (run > maxRun) maxRun = run;
+    }
+    x += DIRS[d][0];
+    z += DIRS[d][1];
+    const key = x + ',' + z;
+    const lvl = visits.get(key) || 0;
+    visits.set(key, lvl + 1);
+    if (lvl > maxLvl) maxLvl = lvl;
+    const p = new THREE.Vector3(x * CELL, lvl * LEVEL_H, z * CELL);
+    points.push(p);
+    steps.push({bit: i, pos: p, lvl, dIn, dOut: d, turn});
+  });
+
+  const curve = new THREE.CatmullRomCurve3(points, false, 'centripetal');
+  const center = points.reduce((a,p) => a.add(p), new THREE.Vector3()).divideScalar(points.length);
+
+  return {
+    points, steps, curve, center,
+    meta: {
+      ones, zeros: bits.length - ones,
+      maxLevel: maxLvl, maxRun,
+      uniqueCells: visits.size,
+    },
+  };
+}
+
+/* ================================================================
+   THREE — scena, post-processing
+================================================================ */
+function initThree(){
+  const renderer = new THREE.WebGLRenderer({antialias: true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  $('scene').appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#070a12');
+  scene.fog = new THREE.FogExp2('#0d0718', 0.0019);
+
+  // cupola del cielo: gradiente notturno con banda viola all'orizzonte
+  const skyCv = document.createElement('canvas');
+  skyCv.width = 64; skyCv.height = 512;
+  const sg = skyCv.getContext('2d');
+  const grad = sg.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0.00, '#03050b');
+  grad.addColorStop(0.40, '#0a0e24');
+  grad.addColorStop(0.485, '#2b123f');
+  grad.addColorStop(0.505, '#4a1a4f');
+  grad.addColorStop(0.53, '#160a1e');
+  grad.addColorStop(1.00, '#050507');
+  sg.fillStyle = grad; sg.fillRect(0, 0, 64, 512);
+  const skyTex = new THREE.CanvasTexture(skyCv);
+  skyTex.colorSpace = THREE.SRGBColorSpace;
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(1500, 32, 24),
+    new THREE.MeshBasicMaterial({map: skyTex, side: THREE.BackSide, fog: false}));
+  scene.add(sky);
+
+  /* sole rétro synthwave: sprite ancorato alla camera (niente parallasse,
+     non interseca MAI terreno o edifici: disegnato prima di tutto il resto) */
+  const sun = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: makeSunTex(), transparent: true,
+    depthTest: false, depthWrite: false, fog: false}));
+  sun.scale.set(460, 460, 1);
+  sun.renderOrder = -1;
+  scene.add(sun);
+  const sunDir = new THREE.Vector3(-0.28, 0.34, -0.90).normalize(); // alto nel cielo
+
+  const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 3000);
+  camera.position.set(30, 26, 46);
+
+  // illuminazione realistica: cielo freddo + sole direzionale con ombre
+  scene.add(new THREE.HemisphereLight('#42607a', '#0a0c12', 1.5));
+  const key = new THREE.DirectionalLight('#eef4ff', 1.7);
+  key.position.set(70, 110, 45);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.bias = -0.0005;
+  scene.add(key, key.target);
+  const fill = new THREE.DirectionalLight('#3a5a8c', 0.35);
+  fill.position.set(-60, 40, -80);
+  scene.add(fill);
+
+  // pavimento synthwave: griglia magenta luminosa che sfuma nella nebbia
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(4000, 4000),
+    new THREE.MeshStandardMaterial({color: '#140626', roughness: 0.9,
+      emissive: '#ffffff', emissiveMap: makeGridTex(), emissiveIntensity: 0.5})
+  );
+  floor.rotation.x = -Math.PI/2;
+  floor.position.y = -0.7;
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  // starfield
+  const starN = 1800, sp = new Float32Array(starN * 3);
+  for (let i = 0; i < starN; i++){
+    const r = 500 + Math.random() * 700;
+    const th = Math.random() * Math.PI * 2;
+    const ph = Math.acos(2 * Math.random() - 1);
+    sp[i*3]   = r * Math.sin(ph) * Math.cos(th);
+    sp[i*3+1] = Math.abs(r * Math.cos(ph)) * 0.7 + 15;
+    sp[i*3+2] = r * Math.sin(ph) * Math.sin(th);
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+  scene.add(new THREE.Points(starGeo,
+    new THREE.PointsMaterial({color:'#7fb0ff', size: 1.2, transparent: true, opacity: .5})));
+
+  // post: bloom leggero, solo per far respirare i marker più luminosi
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.3, 0.6);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.06;
+  controls.enabled = false;
+
+  addEventListener('resize', () => {
+    camera.aspect = innerWidth/innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+    composer.setSize(innerWidth, innerHeight);
+  });
+
+  return {renderer, scene, camera, composer, controls, bloom, key, sun, sunDir,
+          floor, mazeGroup: null};
+}
+
+/* ---------- sprite di testo: targa scura + testo pieno, leggibile ---------- */
+function makeLabel(text, color = '#bfe9f7', size = 1){
+  const cv = document.createElement('canvas');
+  cv.width = 1024; cv.height = 224;
+  const g = cv.getContext('2d');
+  g.font = 'bold 76px Consolas, monospace';
+  const w = Math.min(g.measureText(text).width + 90, 1004);
+  const x = (1024 - w) / 2;
+  // targa con bordo
+  g.fillStyle = 'rgba(9,14,23,.92)';
+  g.strokeStyle = color; g.lineWidth = 5;
+  g.beginPath();
+  g.roundRect(x, 40, w, 144, 20);
+  g.fill(); g.stroke();
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#ffffff';
+  g.shadowColor = 'rgba(0,0,0,.9)'; g.shadowBlur = 6;
+  g.fillText(text, 512, 116);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: tex, transparent: true, depthWrite: false}));
+  sp.scale.set(13 * size, 2.85 * size, 1);
+  return sp;
+}
+
+/* ---------- targa aggiornabile (date e saldo durante il replay) ---------- */
+function makeDynamicLabel(color, size){
+  const cv = document.createElement('canvas');
+  cv.width = 1024; cv.height = 224;
+  const g = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: tex, transparent: true, depthWrite: false}));
+  sp.scale.set(13 * size, 2.85 * size, 1);
+  let last = '';
+  const set = text => {
+    if (text === last) return;
+    last = text;
+    g.clearRect(0, 0, 1024, 224);
+    let fs = 76;
+    g.font = `bold ${fs}px Consolas, monospace`;
+    while (fs > 34 && g.measureText(text).width > 900){ // il testo deve starci
+      fs -= 6;
+      g.font = `bold ${fs}px Consolas, monospace`;
+    }
+    const w = Math.min(g.measureText(text).width + 90, 1004);
+    const x = (1024 - w) / 2;
+    g.fillStyle = 'rgba(9,14,23,.92)';
+    g.strokeStyle = color; g.lineWidth = 5;
+    g.beginPath(); g.roundRect(x, 40, w, 144, 20); g.fill(); g.stroke();
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#ffffff';
+    g.shadowColor = 'rgba(0,0,0,.9)'; g.shadowBlur = 6;
+    g.fillText(text, 512, 116);
+    g.shadowBlur = 0;
+    tex.needsUpdate = true;
+  };
+  return {sprite: sp, set};
+}
+
+/* ---------- texture delle piastrelle: freccia = azione del bit ---------- */
+function makeArrowTex(kind, color, digit){
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 256;
+  const g = cv.getContext('2d');
+  g.strokeStyle = color; g.fillStyle = color;
+  g.lineWidth = 24; g.lineCap = 'round'; g.lineJoin = 'round';
+  const head = (px, py, dx, dy) => { // punta di freccia
+    g.beginPath();
+    g.moveTo(px + dx*34 , py + dy*34);
+    g.lineTo(px - dy*26 - dx*10, py + dx*26 - dy*10);
+    g.lineTo(px + dy*26 - dx*10, py - dx*26 - dy*10);
+    g.closePath(); g.fill();
+  };
+  g.beginPath();
+  if (kind === 'straight'){        // 0: dritto (texture-up = avanti)
+    g.moveTo(128, 218); g.lineTo(128, 82); g.stroke();
+    head(128, 78, 0, -1);
+  } else if (kind === 'right'){    // 1: entra dal basso, esce a destra
+    g.moveTo(128, 218); g.lineTo(128, 118); g.quadraticCurveTo(128, 96, 150, 96);
+    g.lineTo(178, 96); g.stroke();
+    head(184, 96, 1, 0);
+  } else {                         // 1: esce a sinistra
+    g.moveTo(128, 218); g.lineTo(128, 118); g.quadraticCurveTo(128, 96, 106, 96);
+    g.lineTo(78, 96); g.stroke();
+    head(72, 96, -1, 0);
+  }
+  // il valore del bit, piccolo nell'angolo
+  g.font = 'bold 64px Consolas, monospace';
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  g.globalAlpha = 0.95;
+  g.fillText(digit, 22, 240);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/* ================================================================
+   LA DISCESA DICOTOMICA — atto primo, matematicamente esatto
+   Ogni bit dimezza lo spazio (quadranti alternati = coordinate di
+   Morton): dopo 256 tagli si arriva a UNA cella tra 2^256, unica
+   per costruzione. Indirizzi diversi → destinazioni diverse, sempre.
+================================================================ */
+const DESC_SQ = 90;
+const DESC_STAGES = [
+  [0,   'UNIVERSO',              '#b689ff'],
+  [17,  'AMMASSO DI GALASSIE',   '#7f9fff'],
+  [49,  'GALASSIA',              '#41a6ff'],
+  [89,  'SISTEMA STELLARE',      '#41e6ff'],
+  [121, 'PIANETA',               '#4fd8a8'],
+  [153, 'SUPERFICIE PLANETARIA', '#7fe07f'],
+  [185, 'METROPOLI',             '#ffb347'],
+  [225, 'COORDINATE ATOMICHE',   '#ffd24a'],
+];
+function descStage(bit){
+  let i = 0;
+  for (let k = 0; k < DESC_STAGES.length; k++) if (bit >= DESC_STAGES[k][0]) i = k;
+  return {name: L.stages[i], col: DESC_STAGES[i][2]};
+}
+function stepDur(i){
+  if (i < 6)  return 1.35;  // i primi tagli si leggono con calma
+  if (i < 14) return 0.5;
+  if (i < 30) return 0.22;
+  return 0.055;             // poi il tuffo accelera
+}
+function mulberry32(seed){
+  return function(){
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function disposeGroup(g){
+  g.traverse(o => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material)
+      (Array.isArray(o.material) ? o.material : [o.material])
+        .forEach(m => {
+          if (m.map && !m.map.userData.shared) m.map.dispose();
+          m.dispose();
+        });
+  });
+}
+
+/* texture condivise della discesa: stella morbida e nebulosa */
+let _descTexDot = null, _descTexNebula = null;
+function descTexDot(){
+  if (_descTexDot) return _descTexDot;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const g = cv.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)');
+  gr.addColorStop(0.25, 'rgba(255,255,255,.85)');
+  gr.addColorStop(0.6, 'rgba(255,255,255,.16)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  _descTexDot = new THREE.CanvasTexture(cv);
+  _descTexDot.userData.shared = true;
+  return _descTexDot;
+}
+function descTexNebula(){
+  if (_descTexNebula) return _descTexNebula;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 256;
+  const g = cv.getContext('2d');
+  for (let i = 0; i < 6; i++){
+    const x = 40 + Math.random() * 176, y = 40 + Math.random() * 176,
+          r = 50 + Math.random() * 70;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,.22)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+  }
+  _descTexNebula = new THREE.CanvasTexture(cv);
+  _descTexNebula.userData.shared = true;
+  return _descTexNebula;
+}
+let _descTexPlanet = null;
+function descTexPlanet(){
+  if (_descTexPlanet) return _descTexPlanet;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 256;
+  const g = cv.getContext('2d');
+  // sfera illuminata da nord-ovest
+  const gr = g.createRadialGradient(96, 88, 8, 128, 128, 124);
+  gr.addColorStop(0, 'rgba(255,255,255,.95)');
+  gr.addColorStop(0.5, 'rgba(210,210,210,.6)');
+  gr.addColorStop(0.85, 'rgba(90,90,90,.28)');
+  gr.addColorStop(1, 'rgba(20,20,20,.05)');
+  g.fillStyle = gr;
+  g.beginPath(); g.arc(128, 128, 120, 0, 6.29); g.fill();
+  // continenti scuri, solo dentro il disco
+  g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = 'rgba(20,20,20,.38)';
+  for (let i = 0; i < 26; i++){
+    const x = 30 + Math.random() * 196, y = 30 + Math.random() * 196;
+    g.beginPath(); g.arc(x, y, 8 + Math.random() * 22, 0, 6.29); g.fill();
+  }
+  g.globalCompositeOperation = 'source-over';
+  _descTexPlanet = new THREE.CanvasTexture(cv);
+  _descTexPlanet.userData.shared = true;
+  return _descTexPlanet;
+}
+
+function showStageTitle(name, color){
+  const el = $('stageTitle');
+  el.textContent = name;
+  el.style.color = color;
+  el.classList.remove('show');
+  void el.offsetWidth; // riavvia l'animazione CSS
+  el.classList.add('show');
+}
+
+/* un "mondo" per livello: contenuto deterministico dai bit già scelti */
+function makeDescLevel(bit){
+  const stage = descStage(bit);
+  const col = new THREE.Color(stage.col);
+  const rnd = mulberry32(((S.hash[bit % 32] + 1) * 2654435761 ^ (bit * 40503)) >>> 0);
+  const g = new THREE.Group();
+  const fades = []; // {m, f}: ogni materiale dissolve con il proprio peso
+  const half = DESC_SQ / 2;
+  const fast = stepDur(bit) < 0.2;
+  const dot = descTexDot();
+  const v = (x, z) => new THREE.Vector3(x, 0, z);
+
+  const addPts = (n, size, f) => {
+    const pos = new Float32Array(n * 3), cols = new Float32Array(n * 3);
+    const bright = col.clone().lerp(new THREE.Color('#ffffff'), 0.6);
+    for (let i = 0; i < n; i++){
+      pos[i*3]   = (rnd() - 0.5) * DESC_SQ;
+      pos[i*3+1] = (rnd() - 0.5) * 4;
+      pos[i*3+2] = (rnd() - 0.5) * DESC_SQ;
+      const cc = rnd() < 0.3 ? bright : col;
+      const k = 0.5 + rnd() * 0.5;
+      cols[i*3] = cc.r * k; cols[i*3+1] = cc.g * k; cols[i*3+2] = cc.b * k;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    const m = new THREE.PointsMaterial({size, map: dot, vertexColors: true,
+      transparent: true, opacity: 0, depthWrite: false,
+      blending: THREE.AdditiveBlending});
+    const p = new THREE.Points(geo, m);
+    p.frustumCulled = false;
+    g.add(p);
+    fades.push({m, f});
+  };
+  const addSprite = (tex, cc, scale, x, z, f, rot = 0) => {
+    const m = new THREE.SpriteMaterial({map: tex, color: cc, transparent: true,
+      opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, rotation: rot});
+    const sp = new THREE.Sprite(m);
+    sp.scale.set(scale, scale, 1);
+    sp.position.set(x, 1.2, z);
+    g.add(sp);
+    fades.push({m, f});
+    return sp;
+  };
+  const addLine = (pts, cc, f, loop = false) => {
+    const m = new THREE.LineBasicMaterial({color: cc, transparent: true, opacity: 0});
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const ln = loop ? new THREE.LineLoop(geo, m) : new THREE.LineSegments(geo, m);
+    g.add(ln);
+    fades.push({m, f});
+    return ln;
+  };
+  const circle = (r, seg = 48) => {
+    const pts = [];
+    for (let i = 0; i < seg; i++){
+      const a = i / seg * Math.PI * 2;
+      pts.push(v(Math.cos(a) * r, Math.sin(a) * r));
+    }
+    return pts;
+  };
+
+  // bordo del quadrante, discreto
+  addLine([v(-half,-half), v(half,-half), v(half,half), v(-half,half)], col, 0.28, true);
+
+  /* --- sfondo coerente con la scala della ricerca --- */
+  if (bit < 121){
+    // cosmo: tre strati di stelle morbide (polvere, stelle, astri)
+    addPts(fast ? 150 : 300, 1.0, 0.5);
+    addPts(fast ? 85 : 160, 2.1, 0.85);
+    addPts(fast ? 20 : 38, 4.4, 1);
+  } else if (bit < 153){
+    // tra i pianeti: gli ALTRI mondi che stiamo scartando, poche stelle fioche
+    addPts(fast ? 60 : 110, 0.9, 0.35);
+    const pcols = ['#e8a06a', '#7fc8e8', '#c88fe8', '#8fe8b0', '#e8d27f'];
+    for (let i = 0, k = fast ? 3 : 5; i < k; i++){
+      const a2 = rnd() * 6.28, r2 = 18 + rnd() * (DESC_SQ * 0.45);
+      addSprite(descTexPlanet(), pcols[Math.floor(rnd() * pcols.length)],
+        5 + rnd() * 9, Math.cos(a2) * r2, Math.sin(a2) * r2, 0.85);
+    }
+  } else if (bit < 185){
+    // superficie: brillii di terreno e crateri, niente stelle
+    addPts(fast ? 70 : 140, 0.7, 0.28);
+    for (let i = 0, k = fast ? 3 : 6; i < k; i++){
+      const cr = addLine(circle(1.6 + rnd() * 4.5, 22), col, 0.3, true);
+      cr.position.set((rnd() - 0.5) * DESC_SQ * 0.85, 0.05, (rnd() - 0.5) * DESC_SQ * 0.85);
+    }
+  } else if (bit < 225){
+    // metropoli: luci di finestre allineate agli isolati, non stelle
+    const n2 = fast ? 90 : 180;
+    const pos2 = new Float32Array(n2 * 3), col2 = new Float32Array(n2 * 3);
+    const warm = [new THREE.Color('#ffd27f'), new THREE.Color('#7fd8ee'),
+                  new THREE.Color('#ffffff')];
+    const cellW = DESC_SQ / 16;
+    for (let i = 0; i < n2; i++){
+      pos2[i*3]   = (Math.floor(rnd() * 16) - 8) * cellW + cellW / 2 + (rnd() - 0.5) * 2;
+      pos2[i*3+1] = 0.4 + rnd() * 2.2;
+      pos2[i*3+2] = (Math.floor(rnd() * 16) - 8) * cellW + cellW / 2 + (rnd() - 0.5) * 2;
+      const cc = warm[Math.floor(rnd() * 3)];
+      const vv = 0.4 + rnd() * 0.6;
+      col2[i*3] = cc.r * vv; col2[i*3+1] = cc.g * vv; col2[i*3+2] = cc.b * vv;
+    }
+    const geo2 = new THREE.BufferGeometry();
+    geo2.setAttribute('position', new THREE.BufferAttribute(pos2, 3));
+    geo2.setAttribute('color', new THREE.BufferAttribute(col2, 3));
+    const m2 = new THREE.PointsMaterial({size: 1.2, map: dot, vertexColors: true,
+      transparent: true, opacity: 0, depthWrite: false,
+      blending: THREE.AdditiveBlending});
+    const p2 = new THREE.Points(geo2, m2);
+    p2.frustumCulled = false;
+    g.add(p2);
+    fades.push({m: m2, f: 0.9});
+  } else {
+    // scala atomica: molecole di contorno, non stelle
+    for (let i = 0, k = fast ? 4 : 7; i < k; i++){
+      const x2 = (rnd() - 0.5) * DESC_SQ * 0.85, z2 = (rnd() - 0.5) * DESC_SQ * 0.85;
+      const ring = addLine(circle(1.6 + rnd() * 2.4, 18), '#7fc8e8', 0.35, true);
+      ring.position.set(x2, 0.4, z2);
+      ring.rotation.x = (rnd() - 0.5) * 1.2;
+      addSprite(dot, '#bfe9f7', 1.4 + rnd(), x2, z2, 0.7);
+    }
+  }
+
+  /* --- scenografia per scala --- */
+  if (bit < 89){
+    // fasi cosmiche: nebulose colorate
+    const nb = descTexNebula();
+    for (let i = 0, k = fast ? 1 : (bit < 49 ? 4 : 2); i < k; i++)
+      addSprite(nb, col.clone().lerp(new THREE.Color(i % 2 ? '#ff2d95' : '#41e6ff'), rnd() * 0.5),
+        30 + rnd() * 26, (rnd() - 0.5) * DESC_SQ * 0.8, (rnd() - 0.5) * DESC_SQ * 0.8,
+        0.15, rnd() * 6.28);
+  }
+  if (bit >= 49 && bit < 89){
+    // galassia: nucleo brillante
+    addSprite(dot, '#ffffff', 15, (rnd() - 0.5) * 20, (rnd() - 0.5) * 20, 0.8);
+  }
+  if (bit >= 89 && bit < 121){
+    // sistema stellare: sole, orbite, pianeti
+    addSprite(dot, '#fff2c8', 13, 0, 0, 1);
+    for (let i = 0, k = fast ? 2 : 3; i < k; i++){
+      const r = 12 + i * 9 + rnd() * 4;
+      addLine(circle(r), col, 0.28, true);
+      const a = rnd() * Math.PI * 2;
+      addSprite(dot, i % 2 ? '#9fe8ff' : '#ffd2a0', 3.4,
+        Math.cos(a) * r, Math.sin(a) * r, 1);
+    }
+  }
+  if (bit >= 121 && bit < 153){
+    // il pianeta riempie il quadrante, con atmosfera e lune
+    const px = (rnd() - 0.5) * 14, pz = (rnd() - 0.5) * 14;
+    addSprite(descTexPlanet(), col, 54, px, pz, 0.95);
+    addLine(circle(30), col, 0.3, true).position.set(px, 0.5, pz); // atmosfera
+    for (let i = 0, k = fast ? 1 : 2; i < k; i++){
+      const a = rnd() * 6.28, r = 34 + rnd() * 8;
+      addSprite(dot, '#d8d8e8', 3, px + Math.cos(a) * r, pz + Math.sin(a) * r, 0.9);
+    }
+  }
+  if (bit >= 153 && bit < 185){
+    // superficie: reticolo di latitudine/longitudine + mirino di coordinate
+    for (let i = 1, k = fast ? 3 : 4; i <= k; i++)
+      addLine(circle(i * 11), col, 0.25, true);
+    const mer = [];
+    for (let i = 0; i < 8; i++){
+      const a = i / 8 * Math.PI * 2;
+      mer.push(v(Math.cos(a) * 6, Math.sin(a) * 6),
+               v(Math.cos(a) * (fast ? 33 : 44), Math.sin(a) * (fast ? 33 : 44)));
+    }
+    addLine(mer, col, 0.2);
+    // il mirino: qui atterreremo
+    addLine([v(-5, 0), v(-1.5, 0), v(1.5, 0), v(5, 0)], '#ffffff', 0.9);
+    addLine([v(0, -5), v(0, -1.5), v(0, 1.5), v(0, 5)], '#ffffff', 0.9);
+    addLine(circle(3.2, 24), '#ffffff', 0.7, true);
+    addSprite(dot, '#ffffff', 2.6, 0, 0, 0.9);
+  }
+  if (bit >= 185 && bit < 225){
+    // metropoli: griglia stradale + isolati luminosi
+    const lg = [];
+    for (let i = 1; i < 8; i++){
+      const q = -half + i * DESC_SQ / 8;
+      lg.push(v(q, -half), v(q, half), v(-half, q), v(half, q));
+    }
+    addLine(lg, col, 0.16);
+    for (let i = 0, k = fast ? 10 : 22; i < k; i++){
+      const m = new THREE.MeshBasicMaterial({color: col, transparent: true,
+        opacity: 0, depthWrite: false, side: THREE.DoubleSide});
+      const q = new THREE.Mesh(new THREE.PlaneGeometry(3 + rnd() * 6, 3 + rnd() * 6), m);
+      q.rotation.x = -Math.PI / 2;
+      q.position.set((rnd() - 0.5) * (DESC_SQ - 10), 0.05, (rnd() - 0.5) * (DESC_SQ - 10));
+      g.add(q);
+      fades.push({m, f: 0.13});
+    }
+  }
+  if (bit >= 225){
+    // coordinate atomiche: nucleo + orbitali ellittici con elettroni
+    addSprite(dot, '#ffffff', 9, 0, 0, 1);
+    for (let i = 0, k = fast ? 2 : 3; i < k; i++){
+      const r = 15 + i * 6;
+      const ln = addLine(circle(r, 44), '#9fe8ff', 0.45, true);
+      ln.scale.z = 0.38;
+      const yaw = rnd() * Math.PI;
+      ln.rotation.y = yaw;
+      const a = rnd() * 6.28;
+      const lx = Math.cos(a) * r, lz = Math.sin(a) * r * 0.38;
+      addSprite(dot, '#9fe8ff', 2.8,
+        lx * Math.cos(yaw) + lz * Math.sin(yaw),
+        -lx * Math.sin(yaw) + lz * Math.cos(yaw), 1);
+    }
+  }
+
+  return {g, setOpacity(o){ for (const e of fades) e.m.opacity = o * e.f; }};
+}
+
+function beginDescStep(){
+  const D = S.desc;
+  const bit = D.bit, b = S.bits[bit];
+  const axis = bit % 2 === 0 ? 'x' : 'z'; // assi alternati: X poi Z (Morton)
+  const q = DESC_SQ / 4;
+  D.C = new THREE.Vector3(axis === 'x' ? (b ? q : -q) : 0, 0,
+                          axis === 'z' ? (b ? q : -q) : 0);
+  D.stepT = 0;
+  // il livello successivo nasce dentro la metà scelta
+  D.next = makeDescLevel(bit + 1);
+  D.next.g.scale.set(0.5, 1, 0.5);
+  D.next.g.position.set(D.C.x, 0.02, D.C.z);
+  D.group.add(D.next.g);
+  // overlay del taglio (solo nei passi leggibili)
+  D.ov = null;
+  const dur = stepDur(bit);
+  if (dur >= 0.35){
+    const ov = new THREE.Group();
+    const half = DESC_SQ / 2;
+    const lp = axis === 'x'
+      ? [new THREE.Vector3(0, 0.05, -half), new THREE.Vector3(0, 0.05, half)]
+      : [new THREE.Vector3(-half, 0.05, 0), new THREE.Vector3(half, 0.05, 0)];
+    ov.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(lp),
+      new THREE.LineBasicMaterial({color: '#ffffff', transparent: true, opacity: 0.85})));
+    const hl = new THREE.Mesh(
+      new THREE.PlaneGeometry(axis === 'x' ? half : DESC_SQ, axis === 'x' ? DESC_SQ : half),
+      new THREE.MeshBasicMaterial({color: b ? '#f7931a' : '#00e5ff',
+        transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false}));
+    hl.rotation.x = -Math.PI / 2;
+    hl.position.set(D.C.x, 0.03, D.C.z);
+    ov.add(hl);
+    if (dur >= 0.8){ // etichette 0/1 sulle due metà
+      const l0 = makeLabel(axis === 'x' ? '0 · OVEST' : '0 · NORD', '#00e5ff', 0.75);
+      l0.position.set(axis === 'x' ? -q : 0, 4, axis === 'z' ? -q : 0);
+      const l1 = makeLabel(axis === 'x' ? '1 · EST' : '1 · SUD', '#f7931a', 0.75);
+      l1.position.set(axis === 'x' ? q : 0, 4, axis === 'z' ? q : 0);
+      ov.add(l0, l1);
+    }
+    D.ov = ov;
+    D.group.add(ov);
+  }
+  blip(200 * Math.pow(2, bit / 64), b ? 'triangle' : 'sine', 0.06, 0.028);
+  // il contatore delle possibilità crolla verso 1
+  const nRem = 256 - bit;
+  $('dcBig').innerHTML = `2<sup>${nRem}</sup>`;
+  const st = descStage(bit);
+  if (nRem >= 20){
+    const l10 = nRem * Math.log10(2);
+    $('dcSub').textContent = `≈ ${Math.pow(10, l10 - Math.floor(l10)).toFixed(1)} × 10^${Math.floor(l10)} ${L.poss}`;
+  } else {
+    $('dcSub').textContent = `${Math.pow(2, nRem).toLocaleString(L.locale)} ${L.possLeft}`;
+  }
+  $('dcStage').textContent = `${st.name}  ·  BIT ${bit} = ${b}`;
+  // cambio di scala: titolo gigante in sovraimpressione
+  if (S.desc.lastStage !== st.name){
+    S.desc.lastStage = st.name;
+    showStageTitle(st.name, st.col);
+    blip(160, 'sine', 0.4, 0.05);
+  }
+  updateTicker();
+}
+
+/* ---------- decodifica animata: indirizzo → byte → hash → bit ---------- */
+async function playDecode(){
+  const ov = $('decode');
+  ov.style.display = 'flex';
+  S._decSkip = false;
+  $('decSkip').onclick = () => { S._decSkip = true; };
+  ['rowBytes', 'rowHash', 'rowBits'].forEach(id => $(id).classList.remove('on'));
+  const sleep = ms => new Promise(r => setTimeout(r, S._decSkip ? 0 : ms));
+  const HEXC = '0123456789abcdef';
+  const rndHex = n => [...Array(n)].map(() => HEXC[Math.random() * 16 | 0]).join('');
+
+  // 1. l'indirizzo, battuto a macchina
+  const l1 = $('decAddr');
+  l1.textContent = '';
+  for (const ch of S.address){
+    l1.textContent += ch;
+    if (!S._decSkip){ blip(700 + Math.random() * 300, 'square', 0.02, 0.01); await sleep(20); }
+  }
+  await sleep(320);
+
+  // 2. i byte UTF-8, uno per carattere
+  $('rowBytes').classList.add('on');
+  const bytes = new TextEncoder().encode(S.address);
+  const l2 = $('decBytes');
+  l2.textContent = '';
+  for (const by of bytes){
+    l2.textContent += by.toString(16).padStart(2, '0') + ' ';
+    await sleep(14);
+  }
+  await sleep(380);
+
+  // 3. SHA-256: il frullatore — cifre casuali che si assestano
+  $('rowHash').classList.add('on');
+  const l3 = $('decHash');
+  const hex = toHex(S.hash);
+  for (let f = 0; f < 12 && !S._decSkip; f++){
+    l3.textContent = rndHex(64);
+    blip(260 + f * 45, 'square', 0.03, 0.018);
+    await sleep(55);
+  }
+  for (let i = 4; i <= 64; i += 4){
+    l3.textContent = hex.slice(0, i) + rndHex(64 - i);
+    await sleep(34);
+  }
+  l3.textContent = hex;
+  blip(880, 'triangle', 0.15, 0.04);
+  await sleep(420);
+
+  // 4. i 256 bit, a gruppi di 8: il DNA del labirinto
+  $('rowBits').classList.add('on');
+  const l4 = $('decBits');
+  l4.innerHTML = '';
+  for (let i = 0; i < 256; i += 8){
+    l4.innerHTML += S.bits.slice(i, i + 8)
+      .map(b => `<i class="${b ? 'o' : 'z'}">${b}</i>`).join('') + ' ';
+    if (i % 32 === 0) blip(440 + i * 2, 'sine', 0.03, 0.015);
+    await sleep(28);
+  }
+  await sleep(750);
+
+  ov.classList.add('off');
+  await new Promise(r => setTimeout(r, 620));
+  ov.style.display = 'none';
+  ov.classList.remove('off');
+}
+
+function initDescent(){
+  const T = S.three;
+  if (S.desc && S.desc.group){ T.scene.remove(S.desc.group); disposeGroup(S.desc.group); }
+  const group = new THREE.Group();
+  group.position.set(0, 25, 0);
+  T.scene.add(group);
+  S.desc = {group, bit: 0, stepT: 0, cur: null, next: null, ov: null,
+            C: new THREE.Vector3(), done: false, holdT: 0, lastStage: null};
+  S.desc.cur = makeDescLevel(0);
+  S.desc.cur.setOpacity(1);
+  group.add(S.desc.cur.g);
+  beginDescStep();
+  $('descCounter').style.display = 'block';
+  $('btnSkip').style.display = 'inline-block';
+}
+
+function finishDescent(){
+  if (!S.desc) return;
+  S.three.scene.remove(S.desc.group);
+  disposeGroup(S.desc.group);
+  S.desc = null;
+  $('descCounter').style.display = 'none';
+  $('btnSkip').style.display = 'none';
+  S.three.mazeGroup.visible = true;
+  S.three.floor.visible = true;
+  S.three.sun.visible = true;
+  S.phase = 'build';
+  const {pos, look} = flyPose(0);
+  S.three.camera.position.copy(pos).add(new THREE.Vector3(4, 8, 4));
+  S.lookTarget.copy(look);
+  showFact(L.factCoord);
+}
+
+/* ================================================================
+   SYNTHWAVE KIT — sole rétro, griglia neon
+================================================================ */
+let _gridTex = null;
+function makeGridTex(){
+  if (_gridTex) return _gridTex;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#000000'; g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = '#ff2d95';
+  g.lineWidth = 3;
+  g.shadowColor = '#ff2d95'; g.shadowBlur = 7;
+  g.strokeRect(1.5, 1.5, 125, 125); // i bordi cella diventano la griglia tile-ata
+  _gridTex = new THREE.CanvasTexture(cv);
+  _gridTex.wrapS = _gridTex.wrapT = THREE.RepeatWrapping;
+  _gridTex.repeat.set(420, 420);
+  _gridTex.anisotropy = 8;
+  _gridTex.userData.shared = true;
+  return _gridTex;
+}
+let _sunTex = null;
+function makeSunTex(){
+  if (_sunTex) return _sunTex;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 512;
+  const g = cv.getContext('2d');
+  // alone rosa
+  const gr = g.createRadialGradient(256, 256, 130, 256, 256, 255);
+  gr.addColorStop(0, 'rgba(255,60,140,.5)');
+  gr.addColorStop(1, 'rgba(255,60,140,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 512, 512);
+  // disco: giallo → arancio → rosa
+  g.save();
+  g.beginPath(); g.arc(256, 256, 190, 0, 6.29); g.clip();
+  const lg = g.createLinearGradient(0, 66, 0, 446);
+  lg.addColorStop(0, '#fff6a8');
+  lg.addColorStop(0.35, '#ffd23f');
+  lg.addColorStop(0.62, '#ff8a2a');
+  lg.addColorStop(1, '#ff2d7a');
+  g.fillStyle = lg; g.fillRect(66, 66, 380, 380);
+  // le strisce rétro nella metà bassa
+  g.globalCompositeOperation = 'destination-out';
+  let y = 278;
+  for (let i = 0; i < 7 && y < 446; i++){
+    const h = 4 + i * 3;
+    g.fillRect(0, y, 512, h);
+    y += h + 24 - i * 2;
+  }
+  g.restore();
+  _sunTex = new THREE.CanvasTexture(cv);
+  _sunTex.colorSpace = THREE.SRGBColorSpace;
+  _sunTex.userData.shared = true;
+  return _sunTex;
+}
+
+/* ================================================================
+   LA CITTÀ CYPHERPUNK — il mondo attorno al labirinto
+================================================================ */
+function makeWindowsTex(hex, cols, rows){
+  const cv = document.createElement('canvas');
+  cv.width = cols * 10 + 4; cv.height = rows * 8 + 4;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#04050a'; g.fillRect(0, 0, cv.width, cv.height);
+  for (let y = 4; y < cv.height - 4; y += 8)
+    for (let x = 4; x < cv.width - 6; x += 10)
+      if (Math.random() < 0.42){
+        g.fillStyle = Math.random() < 0.82 ? hex : '#ffffff';
+        g.globalAlpha = 0.35 + Math.random() * 0.6;
+        g.fillRect(x, y, 6, 4);
+      }
+  g.globalAlpha = 1;
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = THREE.NearestFilter;
+  return t;
+}
+
+function makeNeonTex(text, color){
+  const cv = document.createElement('canvas');
+  cv.width = 1024; cv.height = 256;
+  const g = cv.getContext('2d');
+  g.font = 'bold 130px Consolas, monospace';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.shadowColor = color; g.shadowBlur = 34;
+  g.strokeStyle = color; g.lineWidth = 4;
+  g.fillStyle = '#ffffff';
+  for (let i = 0; i < 3; i++) g.strokeText(text, 512, 132); // passate = alone neon
+  g.fillText(text, 512, 132);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return {tex: t, aspect: 4};
+}
+
+const NEON_SIGNS = [
+  ['₿', '#f7931a'], ['VIRES IN NUMERIS', '#00e5ff'],
+  ["DON'T TRUST", '#ff2d95'], ['VERIFY', '#2fd98c'],
+  ['CODE IS LAW', '#b689ff'], ['PRIVACY = FREEDOM', '#00e5ff'],
+  ['21 000 000', '#f7931a'], ['RUN A NODE', '#ff5f4f'],
+  ['SHA-256', '#41e6ff'], ['GENESIS 03/JAN/2009', '#ffb347'],
+];
+
+function buildCity(G, innerR, cx){
+  const R0 = innerR, R1 = innerR + 380;
+  const groups = [
+    {n: 130, hMin: 8,  hVar: 18, tex: makeWindowsTex('#7fd8ee', 5, 8)},
+    {n: 110, hMin: 14, hVar: 30, tex: makeWindowsTex('#ffb347', 6, 14)},
+    {n: 80,  hMin: 24, hVar: 46, tex: makeWindowsTex('#b689ff', 6, 22)},
+    {n: 50,  hMin: 40, hVar: 65, tex: makeWindowsTex('#8fe8c9', 7, 30)},
+  ];
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(),
+        E = new THREE.Euler(), V = new THREE.Vector3(), P = new THREE.Vector3();
+  const spots = []; // cime dei palazzi alti: qui vanno le insegne
+
+  for (const gr of groups){
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    geo.translate(0, 0.5, 0); // base a terra: la scala Y è l'altezza
+    const side = new THREE.MeshStandardMaterial({color: '#0c0f18', roughness: 0.9,
+      emissive: '#ffffff', emissiveMap: gr.tex, emissiveIntensity: 0.95});
+    const top = new THREE.MeshStandardMaterial({color: '#080a10', roughness: 0.95});
+    const mesh = new THREE.InstancedMesh(geo, [side, side, top, top, side, side], gr.n);
+    mesh.frustumCulled = false;
+    for (let i = 0; i < gr.n; i++){
+      const a = Math.random() * Math.PI * 2;
+      const r = R0 + Math.pow(Math.random(), 0.75) * (R1 - R0);
+      const x = cx.x + Math.cos(a) * r, z = cx.z + Math.sin(a) * r;
+      const h = gr.hMin + Math.random() * gr.hVar;
+      P.set(x, -0.7, z);
+      Q.setFromEuler(E.set(0, Math.floor(Math.random() * 2) * Math.PI / 2, 0));
+      V.set(6 + Math.random() * 11, h, 6 + Math.random() * 11);
+      mesh.setMatrixAt(i, M.compose(P, Q, V));
+      if (h > 40) spots.push({x, z, h});
+    }
+    G.add(mesh);
+  }
+
+  // insegne al neon sui tetti
+  S.signs = [];
+  const picked = spots.sort(() => Math.random() - 0.5).slice(0, 10);
+  picked.forEach((sp, i) => {
+    const [text, color] = NEON_SIGNS[i % NEON_SIGNS.length];
+    const {tex, aspect} = makeNeonTex(text, color);
+    const wdt = text.length < 3 ? 16 : 34;
+    const mat = new THREE.MeshBasicMaterial({map: tex, transparent: true,
+      side: THREE.DoubleSide, depthWrite: false, fog: false});
+    const pl = new THREE.Mesh(new THREE.PlaneGeometry(wdt, wdt / aspect), mat);
+    pl.position.set(sp.x, sp.h + 7 + Math.random() * 5, sp.z);
+    pl.lookAt(cx.x, sp.h * 0.5, cx.z); // rivolte verso il labirinto
+    G.add(pl);
+    S.signs.push({mat, phase: Math.random() * 10, speed: 1.5 + Math.random() * 3});
+  });
+
+  // traffico aereo: scie di luce che attraversano la città
+  S.cars = [];
+  const carGeo = new THREE.BoxGeometry(3.4, 0.22, 0.22);
+  for (let i = 0; i < 14; i++){
+    const tail = i % 3 === 0;
+    const mesh = new THREE.Mesh(carGeo, new THREE.MeshBasicMaterial(
+      {color: tail ? '#ff4444' : '#e8f4ff', fog: false}));
+    const axis = i % 2 ? 'x' : 'z';
+    const off = (60 + Math.random() * 320) * (Math.random() < 0.5 ? -1 : 1);
+    const speed = (26 + Math.random() * 44) * (Math.random() < 0.5 ? -1 : 1);
+    if (axis === 'x'){
+      mesh.position.set(cx.x + (Math.random() - 0.5) * 1200, 28 + Math.random() * 60, cx.z + off);
+    } else {
+      mesh.position.set(cx.x + off, 28 + Math.random() * 60, cx.z + (Math.random() - 0.5) * 1200);
+      mesh.rotation.y = Math.PI / 2;
+    }
+    G.add(mesh);
+    S.cars.push({mesh, axis, speed, cx});
+  }
+
+  /* --- catene montuose wireframe al neon, oltre la città (stile outrun) --- */
+  const mCols = ['#ff2d95', '#00e5ff', '#b657ff'];
+  for (let i = 0; i < 9; i++){
+    const a = (i / 9) * Math.PI * 2 + Math.random() * 0.4;
+    const r = R1 + 100 + Math.random() * 240;
+    const w = 300 + Math.random() * 260, d = 130 + Math.random() * 80;
+    const geo = new THREE.PlaneGeometry(w, d, Math.floor(w / 18), 9);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    const peaks = [];
+    for (let p = 0, np = 2 + Math.floor(Math.random() * 3); p < np; p++)
+      peaks.push({x: (Math.random() - 0.5) * w * 0.7, z: (Math.random() - 0.5) * d * 0.5,
+                  h: 45 + Math.random() * 75, s: 32 + Math.random() * 55});
+    for (let v = 0; v < pos.count; v++){
+      const x = pos.getX(v), z = pos.getZ(v);
+      let h = 0;
+      for (const pk of peaks)
+        h += pk.h * Math.exp(-((x - pk.x) ** 2 + (z - pk.z) ** 2) / (2 * pk.s * pk.s));
+      const edge = Math.max(0, 1 - Math.abs(z) / (d / 2)); // sfuma ai bordi
+      pos.setY(v, h * edge + Math.random() * 1.4);
+    }
+    // corpo solido scuro (silhouette vera) + maglia neon in superficie
+    const body = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      color: '#0a0514',
+      polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2}));
+    const wire = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      color: mCols[i % 3], wireframe: true, transparent: true, opacity: 0.85}));
+    const mount = new THREE.Group();
+    mount.add(body, wire);
+    mount.position.set(cx.x + Math.cos(a) * r, -0.6, cx.z + Math.sin(a) * r);
+    mount.rotation.y = -a + Math.PI / 2; // lato lungo tangente all'anello
+    G.add(mount);
+  }
+}
+
+/* ---------- costruzione scena del labirinto ---------- */
+function buildScene(){
+  const T = S.three, maze = S.maze;
+  if (T.mazeGroup){ T.scene.remove(T.mazeGroup); }
+  const G = new THREE.Group();
+  T.mazeGroup = G;
+  T.scene.add(G);
+
+  // ombre calibrate sull'estensione reale del labirinto
+  const bb = new THREE.Box3().setFromPoints(maze.points);
+  const cx = maze.center;
+  const ext = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) / 2 + 25;
+  T.key.position.set(cx.x + 70, 110, cx.z + 45);
+  T.key.target.position.copy(cx);
+  const sc = T.key.shadow.camera;
+  sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext;
+  sc.near = 10; sc.far = 400;
+  sc.updateProjectionMatrix();
+  S.overview = {
+    pos: new THREE.Vector3(cx.x + ext * 1.05, ext * 1.15 + 18, cx.z + ext * 1.05),
+    look: cx.clone(),
+  };
+
+  /* il mondo attorno: metropoli cypherpunk con radura per il labirinto.
+     Il raggio interno usa la MEZZA DIAGONALE del bounding box (non il lato
+     massimo): gli angoli del labirinto — forziere incluso — non finiscono
+     mai dentro un grattacielo */
+  const diagR = Math.hypot(bb.max.x - bb.min.x, bb.max.z - bb.min.z) / 2 + 55;
+  buildCity(G, diagR, cx);
+
+  // --- filo d'Arianna: linea sottile che cuce la sequenza dei bit
+  const TUB = 2048;
+  const geo = new THREE.TubeGeometry(maze.curve, TUB, 0.09, 8, false);
+  geo.setDrawRange(0, 0);
+  const tube = new THREE.Mesh(geo,
+    new THREE.MeshBasicMaterial({color: '#cdd9e5'}));
+  G.add(tube);
+  S.tube = tube;
+  S.tubeTotalRings = TUB;
+  S.idxPerRing = 8 * 6;
+
+  /* --- LE PIASTRELLE: una per bit, il codice diventa pavimento ---
+     0 = piastrella blu, freccia dritta ciano
+     1 = piastrella ambrata, freccia che curva (orientata come la svolta vera) */
+  const steps = maze.steps;
+  const slabGeo = new THREE.BoxGeometry(CELL - 0.55, 0.3, CELL - 0.55);
+  const slab = new THREE.InstancedMesh(slabGeo,
+    new THREE.MeshStandardMaterial({color: '#ffffff', roughness: 0.85, metalness: 0.1}),
+    steps.length);
+  slab.frustumCulled = false;
+  slab.castShadow = true;
+  slab.receiveShadow = true;
+  slab.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const cZeroA = new THREE.Color('#1c2e3e'), cZeroB = new THREE.Color('#24394d');
+  const cOneA  = new THREE.Color('#4a2c0e'), cOneB  = new THREE.Color('#5c3814');
+  const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+  steps.forEach((st, i) => {
+    const evenByte = Math.floor(st.bit / 8) % 2 === 0; // i byte si alternano in tono
+    slab.setColorAt(i, st.turn ? (evenByte ? cOneA : cOneB)
+                               : (evenByte ? cZeroA : cZeroB));
+    slab.setMatrixAt(i, hidden);
+  });
+  slab.instanceMatrix.needsUpdate = true;
+  if (slab.instanceColor) slab.instanceColor.needsUpdate = true;
+  G.add(slab);
+  S.slab = slab;
+
+  // decal-frecce sopra le piastrelle (3 gruppi: dritto, svolta dx, svolta sx)
+  const decGeo = new THREE.PlaneGeometry(CELL - 1.1, CELL - 1.1);
+  decGeo.rotateX(-Math.PI / 2); // texture-up → direzione Nord (0,-1)
+  const mkDecal = (tex, n) => {
+    const m = new THREE.InstancedMesh(decGeo,
+      new THREE.MeshBasicMaterial({map: tex, transparent: true, depthWrite: false}),
+      Math.max(n, 1));
+    m.frustumCulled = false;
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    for (let i = 0; i < m.count; i++) m.setMatrixAt(i, hidden);
+    G.add(m);
+    return m;
+  };
+  const zeros = steps.filter(s => !s.turn);
+  const onesR = steps.filter(s => s.turn === 1);
+  const onesL = steps.filter(s => s.turn === -1);
+  const decZ = mkDecal(makeArrowTex('straight', '#41e6ff', '0'), zeros.length);
+  const decR = mkDecal(makeArrowTex('right', '#ffb347', '1'), onesR.length);
+  const decL = mkDecal(makeArrowTex('left', '#ffb347', '1'), onesL.length);
+
+  // pilastri sotto i ponti (celle rivisitate → livello > 0)
+  const elevated = steps.filter(s => s.lvl > 0);
+  const pilGeo = new THREE.CylinderGeometry(0.14, 0.18, 1, 8);
+  pilGeo.translate(0, 0.5, 0); // base all'origine: scala Y = altezza
+  const pillars = new THREE.InstancedMesh(pilGeo,
+    new THREE.MeshStandardMaterial({color: '#2c3c4e', roughness: 0.9}),
+    Math.max(elevated.length, 1));
+  pillars.frustumCulled = false;
+  pillars.castShadow = true;
+  pillars.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  for (let i = 0; i < pillars.count; i++) pillars.setMatrixAt(i, hidden);
+  G.add(pillars);
+
+  /* --- coda di reveal: ogni elemento appare quando la testa passa il suo bit --- */
+  S.reveals = [];
+  const rotOf = d => -d * Math.PI / 2; // ruota la freccia lungo la direzione reale
+  steps.forEach((st, i) => {
+    S.reveals.push({mesh: slab, idx: i, bit: st.bit,
+      pos: new THREE.Vector3(st.pos.x, st.pos.y - 0.35, st.pos.z),
+      rotY: 0, sy: 1, shownAt: 0, done: false});
+  });
+  zeros.forEach((st, i) => S.reveals.push({mesh: decZ, idx: i, bit: st.bit,
+    pos: new THREE.Vector3(st.pos.x, st.pos.y - 0.18, st.pos.z),
+    rotY: rotOf(st.dOut), sy: 1, shownAt: 0, done: false}));
+  onesR.forEach((st, i) => S.reveals.push({mesh: decR, idx: i, bit: st.bit,
+    pos: new THREE.Vector3(st.pos.x, st.pos.y - 0.18, st.pos.z),
+    rotY: rotOf(st.dIn), sy: 1, shownAt: 0, done: false}));
+  onesL.forEach((st, i) => S.reveals.push({mesh: decL, idx: i, bit: st.bit,
+    pos: new THREE.Vector3(st.pos.x, st.pos.y - 0.18, st.pos.z),
+    rotY: rotOf(st.dIn), sy: 1, shownAt: 0, done: false}));
+  elevated.forEach((st, i) => S.reveals.push({mesh: pillars, idx: i, bit: st.bit,
+    pos: new THREE.Vector3(st.pos.x, -0.55, st.pos.z),
+    rotY: 0, sy: st.pos.y - 0.5 + 0.55, shownAt: 0, done: false}));
+
+  // --- pad di partenza
+  const pad = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.2, 2.4, 0.3, 32),
+    new THREE.MeshStandardMaterial({color: '#7a4a12', roughness: 0.6,
+      emissive: '#f7931a', emissiveIntensity: 0.35}));
+  pad.position.set(0, -0.45, 0);
+  pad.receiveShadow = true;
+  G.add(pad);
+  const startLab = makeLabel('▶ START · BIT 0', '#f7931a', 0.85);
+  startLab.position.set(0, 3.4, 0);
+  G.add(startLab);
+
+  // --- marker ogni 32 bit con byte in hex
+  S.labelData = [];
+  for (let b = 32; b <= 224; b += 32){
+    const p = maze.points[b];
+    const byteHex = S.hash[(b / 8) - 1].toString(16).padStart(2,'0').toUpperCase();
+    const lab = makeLabel(`BIT ${b} · 0x${byteHex}`, '#7fd8ee', 0.72);
+    lab.position.copy(p).add(new THREE.Vector3(0, 2.6, 0));
+    lab.visible = false;
+    G.add(lab);
+    S.labelData.push({bit: b, sprite: lab});
+  }
+
+  // --- traguardo: anello + colonna di luce + saldo
+  const endP = maze.points[maze.points.length - 1];
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(1.9, 0.14, 12, 48),
+    new THREE.MeshStandardMaterial({color: '#0a4a55', roughness: 0.4,
+      emissive: '#00e5ff', emissiveIntensity: 0.8}));
+  ring.position.copy(endP).add(new THREE.Vector3(0, 0.2, 0));
+  ring.rotation.x = Math.PI/2;
+  ring.visible = false;
+  G.add(ring);
+  S.endRing = ring;
+
+  /* --- il forziere: cilindro di vetro che si riempie con la storia del wallet --- */
+  const baseY = -0.55;
+  const glassH = 9.4;
+  const glass = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.35, 2.35, glassH, 32, 1, true),
+    new THREE.MeshPhysicalMaterial({color: '#9fd8ee', transparent: true, opacity: 0.1,
+      roughness: 0.08, metalness: 0, side: THREE.DoubleSide, depthWrite: false}));
+  glass.position.set(endP.x, baseY + glassH / 2, endP.z);
+  G.add(glass);
+  for (const ry of [baseY + 0.05, baseY + glassH]){
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.08, 8, 40),
+      new THREE.MeshStandardMaterial({color: '#0a3a44', roughness: 0.4,
+        emissive: '#00e5ff', emissiveIntensity: 0.6}));
+    rim.position.set(endP.x, ry, endP.z);
+    rim.rotation.x = Math.PI / 2;
+    G.add(rim);
+  }
+
+  /* --- il tesoro: monete d'oro VERE impilate dentro il vetro --- */
+  const coinGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.1, 14);
+  const coinMat = new THREE.MeshStandardMaterial({color: '#ffd24a', roughness: 0.32,
+    metalness: 0.65, emissive: '#f7931a', emissiveIntensity: 0.4});
+  const LIQ_H = 8.4;
+  const pileCoins = [];
+  for (let y = 0.12; y < LIQ_H; y += 0.17){
+    const n = 17 + Math.floor(Math.random() * 5);
+    for (let i = 0; i < n; i++){
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.sqrt(Math.random()) * 1.62;
+      pileCoins.push({
+        x: endP.x + Math.cos(a) * r,
+        y: baseY + y + Math.random() * 0.05,
+        z: endP.z + Math.sin(a) * r,
+        rot: Math.random() * 6.28,
+        tilt: (Math.random() - 0.5) * 0.55,
+      });
+    }
+  }
+  pileCoins.sort((a, b) => a.y - b.y);
+  const pileMesh = new THREE.InstancedMesh(coinGeo, coinMat, pileCoins.length);
+  pileMesh.frustumCulled = false; // il bounding sphere non copre le istanze
+  pileMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const hideM = new THREE.Matrix4().makeScale(0, 0, 0);
+  for (let i = 0; i < pileCoins.length; i++) pileMesh.setMatrixAt(i, hideM);
+  G.add(pileMesh);
+  S.pile = {mesh: pileMesh, coins: pileCoins, shown: 0, anims: []};
+  S.levelCur = 0;
+
+  // monete in volo: pioggia dei depositi, fontana dei prelievi
+  const coinMesh = new THREE.InstancedMesh(coinGeo, coinMat, 160);
+  coinMesh.frustumCulled = false;
+  coinMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  for (let i = 0; i < 160; i++) coinMesh.setMatrixAt(i, hideM);
+  G.add(coinMesh);
+  S.coinMesh = coinMesh;
+  S.coinPool = Array.from({length: 160}, () => ({active: false}));
+
+  // bagliore dorato dentro il vetro, cresce col tesoro
+  const chestLight = new THREE.PointLight('#ffb347', 0, 34, 2);
+  chestLight.position.set(endP.x, baseY + 4, endP.z);
+  G.add(chestLight);
+  S.chestLight = chestLight;
+
+  const balSats = S.data.stats ?
+    S.data.stats.chain_stats.funded_txo_sum - S.data.stats.chain_stats.spent_txo_sum : null;
+  S.endLabel = makeDynamicLabel('#aefcff', 1.15);
+  S.endLab = S.endLabel.sprite;
+  S.endLabel.set(balSats === null ? L.treasure : '⛝ ' + fmtBTC(balSats));
+  S.endLab.position.set(endP.x, baseY + glassH + 2.4, endP.z);
+  S.endLab.visible = false;
+  G.add(S.endLab);
+  S.replay = null; S.replayStarted = false; S.replayDone = false;
+
+  /* le transazioni non stanno più sul percorso (i bit non c'entrano con le tx):
+     si consultano dal pannello ☰ TRANSAZIONI; qui servono solo per il replay */
+  const txs = (S.data.txs || []).filter(t => t.status && t.status.confirmed);
+  if (txs.length){
+    const sorted = [...txs].sort((a,b) => a.status.block_time - b.status.block_time);
+
+    /* --- timeline del replay, in due fasi ---
+       FASE A (se la storia è più lunga della finestra di ~50 tx): parte dalla
+       PRIMA attività on-chain vera (blockchain.info) con il forziere VUOTO e
+       accumula gradualmente fino al saldo di inizio finestra — le date scorrono
+       dagli anni veri (2009 per Satoshi!).
+       FASE B: le transazioni recenti, una per una, alle loro date reali. */
+    const finalBal = S.data.stats ?
+      S.data.stats.chain_stats.funded_txo_sum - S.data.stats.chain_stats.spent_txo_sum : 0;
+    const nets = sorted.map(tx => txNetForAddress(tx, S.address));
+    const sumNets = nets.reduce((a, b) => a + b, 0);
+    const startBal = finalBal - sumNets;
+    const tA = sorted[0].status.block_time;
+    const tEnd = sorted[sorted.length - 1].status.block_time;
+    const first = (S.data.firstSeen && S.data.firstSeen < tA) ? S.data.firstSeen : tA;
+    const wA = first < tA ? (startBal > 0 ? 0.38 : 0.2) : 0; // quota di replay per la fase A
+    let bal = startBal, maxBal = Math.max(startBal, 1);
+    const spanB = Math.max(tEnd - tA, 1);
+    const events = sorted.map((tx, i) => {
+      bal += nets[i];
+      if (bal > maxBal) maxBal = bal;
+      const frB = sorted.length === 1 ? 0.5
+        : (tEnd === tA ? i / (sorted.length - 1) : (tx.status.block_time - tA) / spanB);
+      return {frac: Math.min(wA + 0.02 + frB * (0.95 - wA), 0.97), net: nets[i]};
+    });
+    S.replay = {
+      events, t: 0, idx: 0, firedSum: 0,
+      dur: THREE.MathUtils.clamp(13 + sorted.length * 0.55, 15, 30) + (wA ? 6 : 0),
+      startBal, maxBal, finalBal, liqH: LIQ_H,
+      first, tA, tEnd, wA,
+      base: new THREE.Vector3(endP.x, baseY, endP.z),
+    };
+  }
+}
+
+/* ---------- monete in volo: pioggia dei depositi, fontana dei prelievi ---------- */
+function spawnCoins(mode, k, opts = {}){
+  const R = S.replay;
+  const t = performance.now() / 1000;
+  let n = 0;
+  for (const c of S.coinPool){
+    if (n >= k) break;
+    if (c.active) continue;
+    const a = Math.random() * Math.PI * 2, r = Math.random() * 1.5;
+    c.active = true; c.mode = mode; c.life = 0; c.s = 1;
+    c.vx = 0; c.vz = 0;
+    c.x = R.base.x + Math.cos(a) * r;
+    c.z = R.base.z + Math.sin(a) * r;
+    c.rot = Math.random() * 6;
+    if (mode === 'fall'){
+      c.y = R.base.y + 24 + Math.random() * 10;
+      c.vy = -2; c.g = -34;
+      c.spin = (Math.random() - 0.5) * 10;
+      c.spawnAt = t + n * (opts.slow ? 0.02 : 0.08 + Math.random() * 0.06);
+    } else { // 'eject': schizzano dal mucchio dritte verso il cielo
+      c.y = R.base.y + S.levelCur + 0.4;
+      c.vy = 10 + Math.random() * 9;
+      c.vx = Math.cos(a) * (1.2 + Math.random() * 2.6);
+      c.vz = Math.sin(a) * (1.2 + Math.random() * 2.6);
+      c.g = -6;
+      c.spin = (Math.random() - 0.5) * 22;
+      c.spawnAt = t + n * 0.03;
+    }
+    n++;
+  }
+  return n;
+}
+
+function fireReplayEvent(ev){
+  S.replay.firedSum += ev.net;
+  const k = Math.round(THREE.MathUtils.clamp(6 + Math.log10(Math.abs(ev.net) + 1) * 3, 6, 26));
+  if (ev.net >= 0){
+    spawnCoins('fall', k);
+    if (S.chestLight) S.chestLight.intensity += 2.2;
+    blip(620, 'triangle', 0.09, 0.04);
+    setTimeout(() => blip(830, 'triangle', 0.09, 0.04), 110);
+  } else {
+    // la fontana di espulsione la genera il mucchio che scende (nel tick)
+    blip(500, 'square', 0.1, 0.03);
+    setTimeout(() => blip(340, 'square', 0.12, 0.03), 120);
+  }
+}
+
+const _ss = x => x * x * (3 - 2 * x); // smoothstep
+function replayTime(R, tt){
+  if (R.wA > 0 && tt < R.wA) return R.first + (tt / R.wA) * (R.tA - R.first);
+  const u = R.wA > 0 ? (tt - R.wA) / (1 - R.wA) : tt;
+  return R.tA + u * (R.tEnd - R.tA);
+}
+function replayBal(R, tt){
+  const syn = R.wA > 0 ? R.startBal * _ss(Math.min(tt / R.wA, 1)) : R.startBal;
+  return syn + R.firedSum;
+}
+
+/* ================================================================
+   AUDIO — blip generativi via WebAudio
+================================================================ */
+function initAudio(){
+  try { S.audio = new (window.AudioContext || window.webkitAudioContext)(); }
+  catch(e){ S.audio = null; }
+}
+function blip(freq = 440, type = 'sine', dur = 0.06, gain = 0.045){
+  const AC = S.audio;
+  if (!AC || S.muted) return;
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(gain, AC.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.0001, AC.currentTime + dur);
+  o.connect(g).connect(AC.destination);
+  o.start(); o.stop(AC.currentTime + dur);
+}
+function endFanfare(){
+  [523, 659, 784, 1047].forEach((f, i) =>
+    setTimeout(() => blip(f, 'triangle', 0.35, 0.06), i * 130));
+}
+
+/* ================================================================
+   NERD FACTS
+================================================================ */
+function showFact(html){
+  const t = $('toast');
+  t.innerHTML = html;
+  t.classList.add('show');
+  clearTimeout(S._toastTO);
+  S._toastTO = setTimeout(() => t.classList.remove('show'), 7000);
+}
+
+/* ================================================================
+   CODEX
+================================================================ */
+function buildCodex(){
+  const bitsHtml = S.bits.map((b, i) =>
+    (i && i % 8 === 0 ? ' ' : '') + (b ? '<u>1</u>' : '<i>0</i>')).join('');
+
+  let dec = '';
+  if (S.addrType.type === 'P2PKH' || S.addrType.type === 'P2SH'){
+    const bytes = base58decode(S.address);
+    if (bytes) dec = L.decB58({
+      len: bytes.length,
+      ver: bytes[0].toString(16).padStart(2, '0'),
+      bin: [...bytes].map(b => b.toString(2).padStart(8, '0')).join(' '),
+    });
+  } else {
+    const g = bech32groups(S.address);
+    if (g) dec = L.decBech(g.map(v => v.toString(2).padStart(5, '0')).join(' '));
+  }
+
+  const tabs = L.codexTabs({
+    addr: S.address, typeLabel: S.addrType.label,
+    hash: toHex(S.hash), bits: bitsHtml, dec,
+  });
+
+  const tabsEl = $('codexTabs'), bodyEl = $('codexBody');
+  tabsEl.innerHTML = '';
+  tabs.forEach((tab, i) => {
+    const b = document.createElement('button');
+    b.textContent = tab.t;
+    b.onclick = () => {
+      tabsEl.querySelectorAll('button').forEach(x => x.classList.remove('act'));
+      b.classList.add('act');
+      bodyEl.innerHTML = tab.h;
+      bodyEl.scrollTop = 0;
+    };
+    tabsEl.appendChild(b);
+    if (i === 0) b.click();
+  });
+}
+
+/* ================================================================
+   HUD
+================================================================ */
+function fillHUD(){
+  $('hAddr').textContent = S.address;
+  $('hType').textContent = S.addrType.label.toUpperCase();
+
+  const st = S.data.stats;
+  if (st){
+    const c = st.chain_stats;
+    const bal = c.funded_txo_sum - c.spent_txo_sum;
+    $('stBal').textContent = fmtBTC(bal);
+    $('stRecv').textContent = fmtBTC(c.funded_txo_sum);
+    $('stSent').textContent = fmtBTC(c.spent_txo_sum);
+    $('stTx').textContent = c.tx_count.toLocaleString(L.locale);
+    if (S.data.price && S.data.price[L.cur]){
+      $('stEur').textContent = (bal / 1e8 * S.data.price[L.cur])
+        .toLocaleString(L.locale, {maximumFractionDigits: 0}) + ' ' + L.curSym;
+    } else $('stEur').textContent = L.nd;
+    const confirmed = (S.data.txs || []).filter(t => t.status && t.status.confirmed);
+    if (S.data.firstSeen){
+      $('stFirst').textContent = fmtDate(S.data.firstSeen); // data di nascita esatta
+    } else if (confirmed.length){
+      const approx = c.tx_count > confirmed.length ? '≤ ' : '';
+      $('stFirst').textContent = approx + fmtDate(Math.min(...confirmed.map(t => t.status.block_time)));
+    } else {
+      $('stFirst').textContent = c.tx_count ? L.nd : L.never;
+    }
+    if (confirmed.length){
+      $('stLast').textContent = fmtDate(Math.max(...confirmed.map(t => t.status.block_time)));
+    } else {
+      $('stLast').textContent = c.tx_count ? L.nd : L.never;
+    }
+  } else {
+    ['stBal','stEur','stRecv','stSent','stTx','stFirst','stLast']
+      .forEach(id => $(id).textContent = L.offline);
+  }
+
+  const m = S.maze.meta;
+  const zPct = m.zeros / 256 * 100;
+  $('dnaZ').style.width = zPct + '%';
+  $('dnaO').style.width = (100 - zPct) + '%';
+  $('dnaZL').textContent = '0 × ' + m.zeros;
+  $('dnaOL').textContent = '1 × ' + m.ones;
+  $('dnaTurns').textContent = m.ones;
+  $('dnaRun').textContent = m.maxRun + ' ' + L.steps;
+  $('dnaLvl').textContent = m.maxLevel + 1;
+  $('dnaCells').textContent = m.uniqueCells;
+
+  // ticker
+  $('ticker').innerHTML = S.bits.map(b =>
+    `<span class="${b ? 'o' : 'z'}">${b}</span>`).join('');
+}
+
+function updateTicker(){
+  const isDesc = S.phase === 'descent' && S.desc;
+  const cur = isDesc ? Math.min(S.desc.bit, 255)
+                     : Math.min(Math.floor(S.progressBits), 255);
+  const spans = $('ticker').children;
+  for (let i = 0; i < 256; i++){
+    spans[i].classList.toggle('seen', i < cur);
+    spans[i].classList.toggle('cur', i === cur && (S.phase === 'build' || isDesc));
+  }
+  if (isDesc){
+    const el = $('ticker');
+    el.scrollLeft = spans[cur].offsetLeft - el.clientWidth / 2;
+    $('biL').innerHTML = `${L.dico} · <b>${descStage(S.desc.bit).name}</b>`;
+    $('biR').textContent = `${L.halv} ${Math.min(S.desc.bit + 1, 256)}/256`;
+    $('progressBar').style.width = (S.desc.bit / 256 * 100) + '%';
+    return;
+  }
+  if (S.phase === 'build'){
+    const el = $('ticker');
+    const sp = spans[cur];
+    el.scrollLeft = sp.offsetLeft - el.clientWidth / 2;
+    const byteIdx = Math.floor(cur / 8);
+    const byteHex = S.hash[byteIdx].toString(16).padStart(2,'0').toUpperCase();
+    $('biL').innerHTML = `BYTE ${byteIdx + 1}/32 · <b>0x${byteHex}</b>`;
+    $('biR').textContent = `bit ${cur + 1}/256`;
+  } else {
+    $('biL').textContent = L.streamDone;
+    $('biR').textContent = 'bit 256/256';
+  }
+  $('progressBar').style.width = (S.progressBits / 256 * 100) + '%';
+}
+
+/* ================================================================
+   CAMERA
+================================================================ */
+function flyPose(t){
+  t = THREE.MathUtils.clamp(t, 0, 0.9995);
+  const c = S.maze.curve;
+  const p = c.getPointAt(t);
+  const tan = c.getTangentAt(t);
+  const pos = p.clone()
+    .addScaledVector(tan, -12)
+    .add(new THREE.Vector3(0, 8, 0));
+  const look = p.clone().addScaledVector(tan, 7);
+  return {pos, look};
+}
+
+function setMode(mode){
+  S.phase = mode;
+  const T = S.three;
+  if (mode === 'orbit'){
+    T.controls.enabled = true;
+    T.controls.target.copy(S.maze.center);
+    $('btnMode').textContent = L.btns.orbit;
+  } else {
+    T.controls.enabled = false;
+    $('btnMode').textContent = L.btns.cinema;
+  }
+}
+
+/* ================================================================
+   LOOP PRINCIPALE
+================================================================ */
+const clock = new THREE.Clock();
+let rafStarted = false;
+
+function tick(){
+  requestAnimationFrame(tick);
+  const dt = Math.min(clock.getDelta(), 0.1);
+  const T = S.three;
+  if (!T || !S.maze) { return; }
+  const now = performance.now() / 1000;
+
+  /* ---- fase DISCESA: ogni bit dimezza lo spazio ---- */
+  if (S.phase === 'descent' && S.desc){
+    const D = S.desc;
+    if (!D.done && !S.paused){
+      const dur = stepDur(D.bit);
+      D.stepT += dt;
+      const k = Math.min(D.stepT / dur, 1);
+      const e = k * k * (3 - 2 * k);
+      // zoom ×2 attorno alla metà scelta + pan che la ricentra
+      D.group.scale.set(1 + e, 1, 1 + e);
+      D.group.position.set(-2 * D.C.x * e, 25, -2 * D.C.z * e);
+      D.next.setOpacity(e);
+      D.cur.setOpacity(1 - e * 0.75);
+      if (k >= 1){
+        // bake: il livello scelto diventa il quadrante intero
+        D.group.remove(D.cur.g); disposeGroup(D.cur.g);
+        if (D.ov){ D.group.remove(D.ov); disposeGroup(D.ov); D.ov = null; }
+        D.cur = D.next; D.next = null;
+        D.cur.g.scale.set(1, 1, 1);
+        D.cur.g.position.set(0, 0, 0);
+        D.cur.setOpacity(1);
+        D.group.scale.set(1, 1, 1);
+        D.group.position.set(0, 25, 0);
+        D.bit++;
+        if (D.bit >= 256){
+          D.done = true; D.holdT = 0;
+          $('dcBig').innerHTML = '1';
+          $('dcSub').textContent = L.onlyYou;
+          $('dcStage').textContent = L.coordReached;
+          $('flash').classList.add('on');
+          setTimeout(() => $('flash').classList.remove('on'), 280);
+          endFanfare();
+        } else beginDescStep();
+      }
+    } else if (D.done){
+      D.holdT += dt;
+      if (D.holdT > 1.7) finishDescent();
+    }
+    if (S.desc){ // camera sospesa sopra il piano, con lieve deriva
+      S._dcPos = S._dcPos || new THREE.Vector3();
+      S._dcPos.set(Math.sin(now * 0.07) * 10, 88, 36 + Math.cos(now * 0.05) * 6);
+      T.camera.position.lerp(S._dcPos, 0.045);
+      S.lookTarget.lerp(new THREE.Vector3(0, 25, 0), 0.07);
+      T.camera.lookAt(S.lookTarget);
+    }
+  }
+
+  /* ---- fase BUILD: il labirinto cresce ---- */
+  if (S.phase === 'build' && !S.paused){
+    S.bitsPerSec = Math.min(S.bitsPerSec + dt * 0.9, 16);
+    const prev = Math.floor(S.progressBits);
+    S.progressBits = Math.min(S.progressBits + S.bitsPerSec * dt, 256);
+    const cur = Math.floor(S.progressBits);
+
+    // audio: blip sulle svolte + tick di byte
+    for (let b = prev; b < cur; b++){
+      if (S.bits[b] === 1 && b !== S.lastBlipBit){
+        blip(480 + (b % 32) * 9, 'triangle', 0.05, 0.035);
+        S.lastBlipBit = b;
+      }
+      if (b > 0 && b % 8 === 0) blip(196, 'sine', 0.09, 0.03);
+    }
+
+    // drawRange del tubo
+    const p = S.progressBits / 256;
+    const rings = Math.floor(S.tubeTotalRings * p);
+    S.tube.geometry.setDrawRange(0, rings * S.idxPerRing);
+
+    // marker byte
+    for (const l of S.labelData)
+      if (!l.sprite.visible && cur >= l.bit) l.sprite.visible = true;
+
+    updateTicker();
+
+    if (S.progressBits >= 256){
+      // fine costruzione
+      S.endRing.visible = true;
+      S.endLab.visible = true;
+      endFanfare();
+      updateTicker();
+      S.cinemaT = 0.999;
+      if (S.replay){
+        // sei arrivato al forziere: il replay parte subito, qui
+        S.phase = 'replay';
+        S.replayStarted = true;
+        showFact(L.factReplay);
+      } else {
+        S.phase = 'overview';
+        showFact(L.factMaze);
+      }
+    }
+  }
+
+  /* ---- reveal: piastrelle, frecce e pilastri spuntano al passaggio ---- */
+  const curBit = Math.floor(S.progressBits);
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(),
+        E = new THREE.Euler(), V = new THREE.Vector3();
+  for (const r of S.reveals){
+    if (r.done || r.bit >= curBit) continue;
+    if (!r.shownAt) r.shownAt = now;
+    const k = Math.min((now - r.shownAt) / 0.4, 1);
+    const e = 1 - Math.pow(1 - k, 3); // ease-out cubico
+    Q.setFromEuler(E.set(0, r.rotY, 0));
+    V.set(e, r.sy * e, e);
+    M.compose(r.pos, Q, V);
+    r.mesh.setMatrixAt(r.idx, M);
+    r.mesh.instanceMatrix.needsUpdate = true;
+    if (k >= 1) r.done = true;
+  }
+
+  /* ---- anello del traguardo che pulsa ---- */
+  if (S.phase !== 'build' && S.phase !== 'descent'){
+    S.endRing.rotation.z += dt * 0.8;
+    S.endRing.position.y = S.maze.points[256].y + 0.2 + Math.sin(now * 2) * 0.25;
+  }
+
+  /* ---- replay storico: il forziere si riempie e si svuota nel tempo ---- */
+  if (S.replayStarted && !S.replayDone && !S.paused){
+    const R = S.replay;
+    R.t += dt / R.dur;
+    const tt = Math.min(R.t, 1);
+    while (R.idx < R.events.length && R.events[R.idx].frac <= tt)
+      fireReplayEvent(R.events[R.idx++]);
+    const balVis = replayBal(R, tt);
+    const targetH = Math.max(0, balVis / R.maxBal * R.liqH);
+    const rate = targetH < S.levelCur ? 3.4 : 2.2; // lo svuotamento è più nervoso
+    S.levelCur += (targetH - S.levelCur) * Math.min(dt * rate, 1);
+    // pioggerella continua durante l'accumulo storico (fase A)
+    if (R.wA > 0 && tt < R.wA && R.startBal > 0){
+      S._driz = (S._driz || 0) - dt;
+      if (S._driz <= 0){
+        spawnCoins('fall', 1 + (Math.random() < 0.35 ? 1 : 0), {slow: true});
+        S._driz = 0.3 + Math.random() * 0.45;
+      }
+    }
+    // la data scorre sull'etichetta (≈ nella fase ricostruita)
+    S._lblT = (S._lblT || 0) + dt;
+    if (S._lblT > 0.08){
+      S._lblT = 0;
+      const approx = R.wA > 0 && tt < R.wA ? '≈ ' : '';
+      S.endLabel.set(approx + fmtDate(replayTime(R, tt)) + '  ·  ' + fmtBTC(Math.round(balVis)));
+    }
+    if (R.t >= 1.18){
+      S.replayDone = true;
+      S.endLabel.set('⛝ ' + fmtBTC(R.finalBal));
+      endFanfare();
+      if (S.phase === 'replay') S.phase = 'overview'; // ora sì: vista aerea finale
+      showFact(L.factHistory);
+    }
+  }
+
+  /* ---- il mucchio di monete insegue il saldo: cresce o erutta ---- */
+  if (S.pile && S.replay){
+    const P = S.pile, pbase = S.replay.base.y;
+    const PM = new THREE.Matrix4(), PE = new THREE.Euler(), PQ = new THREE.Quaternion(),
+          PV = new THREE.Vector3(), PP = new THREE.Vector3();
+    let target = P.shown;
+    while (target < P.coins.length && P.coins[target].y - pbase <= S.levelCur) target++;
+    while (target > 0 && P.coins[target - 1].y - pbase > S.levelCur) target--;
+    if (target > P.shown){                    // salita: monete che spuntano
+      const burst = Math.min(target - P.shown, 40);
+      for (let i = P.shown; i < P.shown + burst; i++) P.anims.push({idx: i, t0: now});
+      P.shown += burst;
+    } else if (target < P.shown){             // discesa: fontana verso il cielo
+      const burst = Math.min(P.shown - target, 12);
+      for (let i = P.shown - burst; i < P.shown; i++)
+        P.mesh.setMatrixAt(i, PM.makeScale(0, 0, 0));
+      P.mesh.instanceMatrix.needsUpdate = true;
+      P.shown -= burst;
+      spawnCoins('eject', burst);
+      if (Math.random() < 0.4) blip(460 + Math.random() * 320, 'square', 0.05, 0.02);
+    }
+    if (P.anims.length){                      // pop-in delle monete nuove
+      P.anims = P.anims.filter(an => {
+        const c = P.coins[an.idx];
+        const k = Math.min((now - an.t0) / 0.25, 1);
+        const s = 1 - Math.pow(1 - k, 3);
+        PQ.setFromEuler(PE.set(c.tilt, c.rot, c.tilt * 0.7));
+        PM.compose(PP.set(c.x, c.y, c.z), PQ, PV.set(s, s, s));
+        P.mesh.setMatrixAt(an.idx, PM);
+        return k < 1;
+      });
+      P.mesh.instanceMatrix.needsUpdate = true;
+    }
+    if (S.chestLight){                        // bagliore ∝ tesoro, flash sui depositi
+      const baseI = 0.25 + (S.levelCur / S.replay.liqH) * 1.4;
+      S.chestLight.intensity += (baseI - S.chestLight.intensity) * Math.min(dt * 2.5, 1);
+    }
+  }
+
+  /* ---- fisica delle monete in volo ---- */
+  if (S.coinPool && S.replay){
+    const CM = new THREE.Matrix4(), CE = new THREE.Euler(), CQ = new THREE.Quaternion(),
+          CV = new THREE.Vector3(), CP = new THREE.Vector3();
+    let touched = false;
+    const surface = S.replay.base.y + S.levelCur;
+    for (let i = 0; i < S.coinPool.length; i++){
+      const c = S.coinPool[i];
+      if (!c.active) continue;
+      if (now < c.spawnAt) continue;
+      c.vy += c.g * dt;
+      c.y += c.vy * dt;
+      c.x += c.vx * dt;
+      c.z += c.vz * dt;
+      c.rot += c.spin * dt;
+      let dead = false;
+      if (c.mode === 'fall'){
+        if (c.y <= surface + 0.1){ // atterra sul mucchio: cling!
+          dead = true;
+          blip(880 + Math.random() * 260, 'sine', 0.04, 0.016);
+          if (S.chestLight) S.chestLight.intensity += 0.15;
+        }
+      } else { // eject: sale, decelera, svanisce in cielo
+        c.life += dt;
+        if (c.life > 1.1) c.s -= dt / 0.8;
+        if (c.s <= 0.05 || c.y > S.replay.base.y + 55) dead = true;
+      }
+      if (dead){
+        c.active = false;
+        S.coinMesh.setMatrixAt(i, CM.makeScale(0, 0, 0));
+      } else {
+        CQ.setFromEuler(CE.set(c.rot, c.rot * 0.6, 0));
+        CV.set(c.s, c.s, c.s);
+        CP.set(c.x, c.y, c.z);
+        S.coinMesh.setMatrixAt(i, CM.compose(CP, CQ, CV));
+      }
+      touched = true;
+    }
+    if (touched) S.coinMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /* ---- camera ---- */
+  if (S.phase === 'build'){
+    const {pos, look} = flyPose(S.progressBits / 256);
+    T.camera.position.lerp(pos, 0.055);
+    S.lookTarget.lerp(look, 0.09);
+    T.camera.lookAt(S.lookTarget);
+  } else if (S.phase === 'overview'){
+    T.camera.position.lerp(S.overview.pos, 0.035);
+    S.lookTarget.lerp(S.overview.look, 0.06);
+    T.camera.lookAt(S.lookTarget);
+    if (T.camera.position.distanceTo(S.overview.pos) < 2) setMode('orbit');
+  } else if (S.phase === 'replay'){
+    const c = S.replay.base;
+    const ang = now * 0.22;
+    S._rpPos = S._rpPos || new THREE.Vector3();
+    S._rpPos.set(c.x + Math.cos(ang) * 17, c.y + 12.5, c.z + Math.sin(ang) * 17);
+    T.camera.position.lerp(S._rpPos, 0.035);
+    S.lookTarget.lerp(new THREE.Vector3(c.x, c.y + 4.5, c.z), 0.06);
+    T.camera.lookAt(S.lookTarget);
+  } else if (S.phase === 'cinema'){
+    if (!S.paused) S.cinemaT = (S.cinemaT + dt / 75) % 1;
+    const {pos, look} = flyPose(S.cinemaT);
+    T.camera.position.lerp(pos, 0.03);
+    S.lookTarget.lerp(look, 0.05);
+    T.camera.lookAt(S.lookTarget);
+  } else {
+    T.controls.update();
+  }
+
+  /* ---- vita della città: traffico aereo + insegne che sfarfallano ---- */
+  if (S.cars){
+    for (const c of S.cars){
+      const p = c.mesh.position;
+      if (c.axis === 'x'){
+        p.x += c.speed * dt;
+        if (Math.abs(p.x - c.cx.x) > 620) p.x = c.cx.x - Math.sign(c.speed) * 620;
+      } else {
+        p.z += c.speed * dt;
+        if (Math.abs(p.z - c.cx.z) > 620) p.z = c.cx.z - Math.sign(c.speed) * 620;
+      }
+    }
+  }
+  if (S.signs){
+    for (const sg of S.signs){
+      sg.mat.opacity = 0.72 + 0.28 * Math.sin(now * sg.speed + sg.phase);
+      if (Math.random() < 0.003) sg.mat.opacity = 0.15; // guasto momentaneo
+    }
+  }
+
+  /* ---- nerd facts a rotazione ---- */
+  S.factTimer += dt;
+  if (S.factTimer > 11){
+    S.factTimer = 0;
+    showFact(L.facts[S.factIdx % L.facts.length]);
+    S.factIdx++;
+  }
+
+  /* ---- tooltip sulle piastrelle-bit ---- */
+  if (S.phase !== 'build' && S.phase !== 'descent' && S.slab){
+    S.raycaster.setFromCamera(S.mouse, T.camera);
+    const hit = S.raycaster.intersectObject(S.slab, false)[0];
+    const tip = $('tooltip');
+    if (S._hlSpan){ S._hlSpan.classList.remove('hl'); S._hlSpan = null; }
+    if (hit && hit.instanceId !== undefined){
+      const st = S.maze.steps[hit.instanceId];
+      const byteIdx = Math.floor(st.bit / 8);
+      const byteHex = S.hash[byteIdx].toString(16).padStart(2,'0').toUpperCase();
+      const act = st.turn === 0 ? L.tipStraight
+                : st.turn === 1 ? L.tipRight : L.tipLeft;
+      tip.innerHTML = `
+        <div class="t1" style="color:${st.turn ? 'var(--btc)' : 'var(--cyan)'}">
+          BIT ${st.bit} = ${st.turn ? 1 : 0}</div>
+        <div class="amt">${act}</div>
+        <div class="dt">byte ${byteIdx + 1}/32 · 0x${byteHex}</div>
+        <div class="dt">${L.tipLevel(st.lvl + 1, st.lvl, st.bit + 1)}</div>`;
+      const sp = $('ticker').children[st.bit];
+      if (sp){
+        sp.classList.add('hl');
+        S._hlSpan = sp;
+        $('ticker').scrollLeft = sp.offsetLeft - $('ticker').clientWidth / 2;
+      }
+      tip.style.display = 'block';
+      const x = (S.mouse.x + 1) / 2 * innerWidth;
+      const y = (1 - S.mouse.y) / 2 * innerHeight;
+      tip.style.left = Math.min(x + 16, innerWidth - 230) + 'px';
+      tip.style.top = (y - 10) + 'px';
+    } else tip.style.display = 'none';
+  }
+
+  // il sole segue la camera: sempre alto, mai dentro il terreno
+  T.sun.position.copy(T.camera.position).addScaledVector(T.sunDir, 1150);
+
+  T.composer.render();
+}
+
+/* ================================================================
+   AVVIO
+================================================================ */
+async function start(addr){
+  addr = addr.trim();
+  if (addr.toUpperCase().startsWith('BC1')) addr = addr.toLowerCase();
+  const typ = detectType(addr);
+  const input = $('addrInput'), msg = $('introMsg');
+  if (!typ.ok){
+    input.classList.remove('err'); void input.offsetWidth;
+    input.classList.add('err');
+    msg.textContent = L.badAddr;
+    return;
+  }
+  msg.textContent = '';
+  const go = $('goBtn');
+  go.disabled = true;
+  go.textContent = L.generating;
+
+  try {
+    S.address = addr;
+    S.addrType = typ;
+    S.hash = await sha256(addr);
+    S.bits = bitsFromBytes(S.hash);
+    S.data = await fetchAddressData(addr);
+    S.maze = buildMaze(S.bits);
+  } catch(e){
+    msg.textContent = '✕ ' + e.message;
+    go.disabled = false; go.textContent = L.generate;
+    return;
+  }
+
+  if (!S.three) S.three = initThree();
+  initAudio();
+  buildScene();
+  fillHUD();
+  buildCodex();
+
+  sessionStorage.setItem('bitmaze_addr', addr);
+
+  $('intro').classList.add('off');
+  $('hud').classList.add('on');
+  S.progressBits = 0;
+  S.bitsPerSec = 5;
+  S.factTimer = 9;
+
+  // PROLOGO: decodifica visiva indirizzo → byte → SHA-256 → 256 bit
+  // (durante decodifica e discesa siamo "nello spazio": niente griglia né sole)
+  S.three.mazeGroup.visible = false;
+  S.three.floor.visible = false;
+  S.three.sun.visible = false;
+  S.phase = 'decode';
+  S.three.camera.position.set(12, 95, 44);
+  S.lookTarget.set(0, 25, 0);
+  if (!rafStarted){ rafStarted = true; tick(); }
+  await playDecode();
+
+  // ATTO I: la discesa dicotomica — il labirinto resta nascosto finché
+  // i 256 dimezzamenti non hanno scelto la sua coordinata unica
+  S.phase = 'descent';
+  initDescent();
+  showFact(S.data.offline ? L.factOffline : L.factDico);
+}
+
+/* ================================================================
+   EVENTI UI
+================================================================ */
+$('goBtn').onclick = () => start($('addrInput').value);
+$('addrInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') start($('addrInput').value);
+});
+document.querySelectorAll('.chip').forEach(c => c.onclick = () => {
+  $('addrInput').value = c.dataset.addr;
+  start(c.dataset.addr);
+});
+
+$('btnCodex').onclick = () => $('codex').classList.add('open');
+$('codexClose').onclick = () => $('codex').classList.remove('open');
+$('codex').addEventListener('click', e => {
+  if (e.target === $('codex')) $('codex').classList.remove('open');
+});
+$('btnMode').onclick = () => {
+  if (S.phase === 'build' || S.phase === 'descent') return;
+  setMode(S.phase === 'orbit' ? 'cinema' : 'orbit');
+};
+$('btnSkip').onclick = () => finishDescent();
+$('btnMute').onclick = () => {
+  S.muted = !S.muted;
+  $('btnMute').textContent = S.muted ? L.btns.muted : L.btns.audio;
+};
+$('btnReset').onclick = () => location.reload();
+
+/* ---------- lista transazioni ---------- */
+function buildTxList(){
+  const body = $('txBody');
+  const txs = (S.data && S.data.txs || [])
+    .filter(t => t.status && t.status.confirmed)
+    .sort((a, b) => b.status.block_time - a.status.block_time);
+  if (!txs.length){
+    body.innerHTML = `<p class="txnote">${L.txEmpty}</p>`;
+    return;
+  }
+  const total = S.data.stats ? S.data.stats.chain_stats.tx_count : txs.length;
+  let h = total > txs.length
+    ? `<p class="txnote">${L.txNote(txs.length, total.toLocaleString(L.locale))}</p>` : '';
+  for (const tx of txs){
+    const net = txNetForAddress(tx, S.address);
+    const inn = net >= 0;
+    h += `<div class="txrow">
+      <span class="txdate">${fmtDate(tx.status.block_time)}</span>
+      <span class="${inn ? 'txin' : 'txout'}">${inn ? L.txIn : L.txOut} ${fmtBTC(Math.abs(net))}</span>
+      <span class="txblk">${L.txBlock} ${tx.status.block_height.toLocaleString(L.locale)}</span>
+      <a class="txid" href="https://mempool.space/tx/${tx.txid}" target="_blank"
+         rel="noopener">${tx.txid.slice(0, 10)}…↗</a>
+    </div>`;
+  }
+  body.innerHTML = h;
+}
+$('btnTxs').onclick = () => { buildTxList(); $('txmodal').classList.add('open'); };
+$('txClose').onclick = () => $('txmodal').classList.remove('open');
+$('txmodal').addEventListener('click', e => {
+  if (e.target === $('txmodal')) $('txmodal').classList.remove('open');
+});
+
+/* ---------- lingua ---------- */
+document.querySelectorAll('#langSel .chip').forEach(c =>
+  c.onclick = () => applyLang(c.dataset.lang));
+applyLang(localStorage.getItem('bitmaze_lang') || 'it');
+
+addEventListener('keydown', e => {
+  if (e.target === $('addrInput')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'c') $('codex').classList.toggle('open');
+  if (k === 'f') $('btnMode').onclick();
+  if (k === 's' && S.phase === 'descent') finishDescent();
+  if (k === 'm') $('btnMute').onclick();
+  if (k === 't' && S.phase !== 'idle' && S.phase !== 'decode') $('btnTxs').onclick();
+  if (k === 'r') location.reload();
+  if (k === ' '){ S.paused = !S.paused; e.preventDefault(); }
+  if (k === 'escape'){
+    $('codex').classList.remove('open');
+    $('txmodal').classList.remove('open');
+  }
+});
+
+addEventListener('pointermove', e => {
+  S.mouse.x = (e.clientX / innerWidth) * 2 - 1;
+  S.mouse.y = -(e.clientY / innerHeight) * 2 + 1;
+});
+
+// prefill: ?addr=… oppure ultimo indirizzo usato
+const urlAddr = new URLSearchParams(location.search).get('addr');
+const memAddr = sessionStorage.getItem('bitmaze_addr');
+if (urlAddr){ $('addrInput').value = urlAddr; start(urlAddr); }
+else if (memAddr) $('addrInput').value = memAddr;
+</script>
+</body>
+</html>

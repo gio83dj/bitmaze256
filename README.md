@@ -5,7 +5,7 @@
 
 Turn any real Bitcoin address into a cinematic 3D journey — mathematically exact, powered by live blockchain data.
 
-🎮 **Live demo:** https://GIORGIO.github.io/bitmaze256/ *(sostituisci con l'URL reale dopo il deploy)*
+🎮 **Live demo:** https://gio83dj.github.io/bitmaze256/
 
 ## How it works / Come funziona
 
